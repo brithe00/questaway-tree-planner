@@ -8,6 +8,7 @@ import {
   type HeroState,
 } from "@/lib/bis"
 import {
+  ailmentCut,
   areaExtra,
   fight,
   prepare,
@@ -179,4 +180,18 @@ test("against a boss, an area skill hits it alone", () => {
   const boss = fight({ ...build, singleTarget: true }, skills).dps
   expect(boss).toBeLessThan(horde)
   expect(boss).toBeGreaterThan(0)
+})
+
+test("Weaken, Chill and Blind cut a monster's damage as the wiki's examples work them out", () => {
+  // Weaken 25% alone is softened to 24.46%: the monster deals 80.35%.
+  expect(
+    ailmentCut({ weaken: 2500, chill: 0, blind: 0 }, false).hit
+  ).toBeCloseTo(0.8035, 4)
+  // With Chill 50% too, the 75% total is softened: the monster deals 86.6% and swings every 1.31 s.
+  const both = ailmentCut({ weaken: 2500, chill: 5000, blind: 0 }, false)
+  expect(both.hit).toBeCloseTo(0.866, 3)
+  expect(1 / both.rate).toBeCloseTo(1.31, 2)
+  // A boss takes half the Weaken and no Chill.
+  const boss = ailmentCut({ weaken: 2500, chill: 5000, blind: 0 }, true)
+  expect(boss).toEqual({ hit: 1 / 1.125, rate: 1 })
 })

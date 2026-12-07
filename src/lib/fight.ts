@@ -184,6 +184,38 @@ export type Debuff = {
   fullAt: number | null
 }
 
+/** Weaken, Chill and Blind on the monster, in basis points: every hero's own stat and every such skill, added up. */
+export type Ailments = { weaken: number; chill: number; blind: number }
+const AILMENTS = ["weaken", "chill", "blind"] as const
+
+const ailmentsOf = (sheets: Stats[], casts: Cast[]): Ailments => {
+  const out = { weaken: 0, chill: 0, blind: 0 }
+  for (const k of AILMENTS) {
+    for (const s of sheets) out[k] += Math.max(0, s[k] ?? 0)
+    for (const c of casts) if (c.stat === k && !c.relative) out[k] += c.value
+  }
+  return out
+}
+
+/**
+ * What the ailments leave of a monster's damage, as the game works it out: the weakened monster's hits ÷ (1 + Weaken),
+ * the chilled one's attack interval × (1 + Chill), the blinded one missing 1 − 1 / (1 + Blind) of them. Past the knee
+ * their total is softened, each keeping its share. A boss takes half the Weaken, softened alone, and no Chill or Blind.
+ */
+export function ailmentCut(a: Ailments, boss: boolean) {
+  const knee = C.afflictionKnee
+  if (boss) {
+    const w = soft(a.weaken * C.bossWeakness, knee) / bps
+    return { hit: 1 / (1 + w), rate: 1 }
+  }
+  const total = a.weaken + a.chill + a.blind
+  const k = total > knee ? soft(total, knee) / total : 1
+  return {
+    hit: 1 / (1 + (a.weaken * k) / bps),
+    rate: 1 / ((1 + (a.chill * k) / bps) * (1 + (a.blind * k) / bps)),
+  }
+}
+
 /** Debuffs raising the damage a monster takes, as opposed to Fury, which is the hero's own. */
 const MONSTER_AMPLIFIERS: Stat[] = ["shock", "curse", "expose"]
 
@@ -485,6 +517,8 @@ export type FightResult = {
   debuffs: Debuff[]
   /** What they add to the damage amplifier over a fight, uptime counted, in basis points. */
   debuff: number
+  /** Weaken, Chill and Blind on the monster from the whole party. */
+  ailments: Ailments
   /** Guardians hold the front line and take the hits. */
   front: boolean
 }
@@ -569,7 +603,13 @@ export function defences(build: Build, s: Stats) {
   }
 }
 
-function survival(build: Build, s: Stats, monster: Monster, dps: number) {
+function survival(
+  build: Build,
+  s: Stats,
+  monster: Monster,
+  dps: number,
+  cut: { hit: number; rate: number }
+) {
   const c = gameClass(build.classId)
   const weight = c.mitigationWeight
   const d = defences({ ...build, level: monster.level }, s)
@@ -590,9 +630,12 @@ function survival(build: Build, s: Stats, monster: Monster, dps: number) {
   const raw =
     monster.hit.physical + ELEMENTS.reduce((t, e) => t + monster.hit[e], 0)
   const physical =
-    monster.hit.physical * (1 - physicalCut * weight) * (1 - block)
+    monster.hit.physical * cut.hit * (1 - physicalCut * weight) * (1 - block)
   const elemental =
-    ELEMENTS.reduce((t, e) => t + monster.hit[e] * resistTaken(e), 0) *
+    ELEMENTS.reduce(
+      (t, e) => t + monster.hit[e] * cut.hit * resistTaken(e),
+      0
+    ) *
     (1 - elemBlock)
   const landed = physical + elemental
   const absorbed =
@@ -600,7 +643,7 @@ function survival(build: Build, s: Stats, monster: Monster, dps: number) {
       ? (landed * (C.absorptionK * landed)) /
         (s.absorption + C.absorptionK * landed)
       : landed
-  const taken = Math.max(1, absorbed) * (1 - dodge)
+  const taken = Math.max(1, absorbed) * (1 - dodge) * cut.rate
 
   const effectiveHp = (s.health * raw) / taken
   const sustain = Math.max(0, s.regen) + (Math.max(0, s.lifesteal) / bps) * dps
@@ -654,14 +697,16 @@ function resolve(
   prep: Prepared,
   casts: Cast[],
   healing: number,
-  debuffs: Debuff[]
+  debuffs: Debuff[],
+  ailments: Ailments
 ): FightResult {
   const { build } = prep
   const stats = prep.convert(applyCasts(prep.sheet, prep.damage, casts))
   const front = gameClass(build.classId).role === "guardian"
   const dps = damagePerSecond(build, stats, monsterAt(build.level, null), front)
+  const cut = ailmentCut(ailments, !!build.singleTarget)
   const ehp = (e: Element | null) =>
-    survival(build, stats, monsterAt(build.level, e), dps)
+    survival(build, stats, monsterAt(build.level, e), dps, cut)
   return {
     stats,
     dps,
@@ -669,6 +714,7 @@ function resolve(
     healing,
     debuffs,
     debuff: debuffs.reduce((t, d) => t + d.value * d.uptime, 0),
+    ailments,
     front,
   }
 }
@@ -679,7 +725,7 @@ const castsFor = (prep: Prepared, skills: Skills) =>
 /** One hero alone: its party skills reach only itself. */
 export function fightPrepared(prep: Prepared, skills: Skills): FightResult {
   const { casts, healing, debuffs } = castsFor(prep, skills)
-  return resolve(prep, casts, healing, debuffs)
+  return resolve(prep, casts, healing, debuffs, ailmentsOf([prep.sheet], casts))
 }
 
 /**
@@ -688,6 +734,10 @@ export function fightPrepared(prep: Prepared, skills: Skills): FightResult {
  */
 export function teamFight(preps: Prepared[], skills: Skills[]): FightResult[] {
   const all = preps.map((p, i) => castsFor(p, skills[i]))
+  const ailments = ailmentsOf(
+    preps.map((p) => p.sheet),
+    all.flatMap((o) => o.casts)
+  )
   return preps.map((p, i) =>
     resolve(
       p,
@@ -698,7 +748,8 @@ export function teamFight(preps: Prepared[], skills: Skills[]): FightResult[] {
         ),
       ],
       all[i].healing,
-      all[i].debuffs
+      all[i].debuffs,
+      ailments
     )
   )
 }

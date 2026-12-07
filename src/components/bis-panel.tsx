@@ -24,6 +24,7 @@ import { accountBonus } from "@/lib/account"
 import type { BisRequest, BisResponse } from "@/lib/bis.worker"
 import { className } from "@/lib/classes"
 import {
+  ailmentCut,
   fight,
   prepare,
   teamFight,
@@ -500,13 +501,33 @@ const percentBp = (bp: number) =>
   `${(bp / 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`
 
 /** The hero's curses on the monster: how much more damage it takes from the party, and how long each stays on. */
-function Debuffs({ result }: { result: FightResult }) {
+function Debuffs({ result, boss }: { result: FightResult; boss: boolean }) {
+  const a = result.ailments
+  const ailing = a.weaken + a.chill + a.blind > 0
+  const cut = ailmentCut(a, boss)
   return (
     <div className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm">
-      <p className="font-medium">
-        Debuff sur le monstre : +{percentBp(result.debuff)} de dégâts subis sur
-        un combat
-      </p>
+      {ailing && (
+        <>
+          <p className="font-medium">
+            Le monstre n'inflige que {percentBp(cut.hit * cut.rate * 10_000)} de
+            ses dégâts
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Weaken {percentBp(a.weaken)}, Chill {percentBp(a.chill)}, Blind{" "}
+            {percentBp(a.blind)} sur lui, toute l'équipe comprise.{" "}
+            {boss
+              ? "Un boss ne prend que la moitié du Weaken, ni Chill ni Blind."
+              : "Au-delà de 20 % au total, chacun compte de moins en moins."}
+          </p>
+        </>
+      )}
+      {result.debuffs.length > 0 && (
+        <p className="font-medium">
+          Debuff sur le monstre : +{percentBp(result.debuff)} de dégâts subis
+          sur un combat
+        </p>
+      )}
       {result.debuffs.map((d) => (
         <p key={d.skill} className="text-xs text-muted-foreground">
           {skillName(d.skill)} ({statLabel(d.stat)}) : +{percentBp(d.value)},
@@ -582,7 +603,17 @@ function Current({
             <Metric label="Soins / s" value={result.healing} />
           </div>
         )}
-        {result && result.debuffs.length > 0 && <Debuffs result={result} />}
+        {result &&
+          (result.debuffs.length > 0 ||
+            result.ailments.weaken +
+              result.ailments.chill +
+              result.ailments.blind >
+              0) && (
+            <Debuffs
+              result={result}
+              boss={"singleTarget" in hero && !!hero.singleTarget}
+            />
+          )}
         {result && (
           <details className="rounded-md border px-3 py-2">
             <summary className="cursor-pointer text-sm font-medium">

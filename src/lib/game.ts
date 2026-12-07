@@ -206,6 +206,10 @@ type GameData = {
     armorK: number
     maxCdr: number
     amplifierKnee: number
+    /** Chill + Blind + Weaken on a monster, in basis points, past which each is softened. */
+    afflictionKnee: number
+    /** Share of Weaken a boss takes. */
+    bossWeakness: number
     amplifierScale: number
     thornsGrowthRef: number
     absorptionK: number
