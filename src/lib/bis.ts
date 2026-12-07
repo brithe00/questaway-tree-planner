@@ -1,3 +1,4 @@
+import type { AccountBonus } from "@/lib/account"
 import {
   fightPrepared,
   prepare,
@@ -358,7 +359,10 @@ function improveGear(
 }
 
 /** Gear and skills for a hero: alternates the two until neither improves, a few rounds at most. */
-export function bestInSlot(hero: Hero, settings: BisSettings): BisResult {
+export function bestInSlot(
+  hero: Hero & { account?: AccountBonus },
+  settings: BisSettings
+): BisResult {
   gameClass(hero.classId)
   const build = (eq: Equipment): Build => ({ ...hero, equipment: eq })
   let equipment = startingEquipment(hero, settings)
@@ -427,7 +431,12 @@ export type UpgradePlan = {
   targets: Step[]
 }
 
-export type HeroState = Hero & { equipment?: Equipment; skills?: Skills }
+export type HeroState = Hero & {
+  equipment?: Equipment
+  skills?: Skills
+  /** What the player's account gives the hero. */
+  account?: AccountBonus
+}
 
 const MAX_STEPS = 12
 

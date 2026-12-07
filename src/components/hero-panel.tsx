@@ -1,5 +1,5 @@
 import { Eraser, Plus, X } from "lucide-react"
-import { useMemo, useState } from "react"
+import { lazy, Suspense, useMemo, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,6 +13,9 @@ import { formatLine, keystoneLines, sumStats } from "@/lib/stats"
 import { tree, type NodeId } from "@/lib/tree"
 
 export const MAX_LEVEL = 100
+
+// The game's own figures need the game data, which loads apart from the tree.
+const TreeTotals = lazy(() => import("@/components/tree-totals").then((m) => ({ default: m.TreeTotals })))
 
 const GROUP_LABEL = {
   attack: "Attack",
@@ -41,6 +44,7 @@ export function HeroPanel(props: Props) {
   const hero = profile.heroes[heroIndex]
   const points = hero.level - owned.size
   const stats = useMemo(() => sumStats(owned, hero.level), [owned, hero.level])
+  const nodes = useMemo(() => [...owned], [owned])
   const keystones = [...owned].map((id) => tree.nodes.get(id)!).filter((n) => n.keystone)
 
   return (
@@ -145,7 +149,18 @@ export function HeroPanel(props: Props) {
           <section className="flex flex-col gap-3">
             <h2 className="text-sm font-medium">Total des stats</h2>
             <p className="text-xs text-muted-foreground">
-              Somme brute des nodes. Les valeurs fixes sont calculées au niveau {hero.level}. Ce n'est pas la stat finale du héros.
+              Ce que l'arbre donne au héros, comme l'écran d'attributs du jeu : les % et les keystones combinés, les malus
+              en rouge. Sans l'équipement.
+            </p>
+            <Suspense fallback={<p className="text-xs text-muted-foreground">Chargement des données du jeu…</p>}>
+              <TreeTotals nodes={nodes} classId={hero.classId} level={hero.level} />
+            </Suspense>
+          </section>
+          <details className="group text-sm">
+            <summary className="cursor-pointer text-xs text-muted-foreground">Détail par node</summary>
+            <div className="mt-3 flex flex-col gap-3">
+            <p className="text-xs text-muted-foreground">
+              Somme brute des nodes, keystones à part. Les valeurs fixes sont calculées au niveau {hero.level}.
             </p>
             {Object.entries(GROUP_LABEL).map(([group, label]) => {
               const lines = stats.filter((s) => s.group === group)
@@ -162,7 +177,8 @@ export function HeroPanel(props: Props) {
                 </div>
               )
             })}
-          </section>
+            </div>
+          </details>
         </>
       )}
     </div>

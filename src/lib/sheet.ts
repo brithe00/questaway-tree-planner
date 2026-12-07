@@ -1,3 +1,4 @@
+import { withAccount, type AccountBonus } from "@/lib/account"
 import { gearStats, infusionShare, type Equipment } from "@/lib/gear"
 import { game, gameClass, soft, type Stat, type Stats } from "@/lib/game"
 import type { NodeId } from "@/lib/tree"
@@ -8,6 +9,8 @@ export type Build = {
   level: number
   treeNodes: NodeId[]
   equipment: Equipment
+  /** What the player's account gives every hero (runes, pets...), when a save says. */
+  account?: AccountBonus
 }
 
 type Conversion = { alvo: Stat; fracao: number; doFisico?: boolean }
@@ -206,7 +209,9 @@ export function heroSheet(
   s.haste += Math.floor(
     Math.max(0, s.cdr) * (rules.basicCooldown[c.baseClass] ?? 0)
   )
-  return s
+  return build.account && !options.noTree
+    ? withAccount(s, build.account, physicalConversion(build))
+    : s
 }
 
 /** Physical damage an infused weapon, or the Engineer's innate lightning, turns into an element in combat. */

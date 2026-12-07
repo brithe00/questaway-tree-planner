@@ -127,6 +127,7 @@ export function exportProfile(profile: Profile) {
       heroes: profile.heroes,
       inventory: profile.inventory,
       gems: profile.gems,
+      account: profile.account,
     },
     null,
     2

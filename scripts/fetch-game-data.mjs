@@ -147,7 +147,24 @@ const gemNames = find("gem names", (v) => isTable(v, ["gameId", "name", "best", 
 const runewordNames = find("runeword names", (v) => isTable(v, ["slug", "name", "category", "gems", "bonus"]))
 const about = find("game version", (v) => hasKeys(v, ["gameVersion", "steamAppId"]))
 
-const missing = ["items", "abilities", "combat", "classRules", "monster", "tree"].filter((k) => !(k in engine))
+const missing = [
+  "items",
+  "abilities",
+  "combat",
+  "classRules",
+  "monster",
+  "tree",
+  "party",
+  "codex",
+  "pets",
+  "acts",
+  "bestiary",
+  "circle",
+  "potions",
+  "pointStats",
+  "partySharedStats",
+].filter((k) => !(k in engine))
+if (engine.party && !("hordeSize" in engine.party)) missing.push("party.hordeSize")
 for (const k of ["bases", "gems", "runewords", "affixRanges", "lineScale", "enchant"]) if (!(k in engine.items)) missing.push(`items.${k}`)
 for (const k of ["list", "synergies", "rankCap", "prerequisiteTiers"]) if (!(k in engine.abilities)) missing.push(`abilities.${k}`)
 if (missing.length) throw new Error(`questaway.wiki changed shape, missing: ${missing.join(", ")}`)
@@ -166,6 +183,20 @@ const data = {
   combat: engine.combat,
   classRules: engine.classRules,
   monster: engine.monster,
+  party: engine.party,
+  // What the whole account gives every hero: runes, pets, bestiary, the circle's talismans and the active potion.
+  account: {
+    runes: engine.codex.runes
+      .filter((r) => ["stat", "statSet", "statPct"].includes(r.effect.kind))
+      .map((r) => ({ id: r.id, effect: r.effect })),
+    pets: engine.pets.list.map((p) => ({ id: p.id, bonus: p.bonus ?? {}, bonusPct: p.bonusPct ?? {}, unlock: p.unlock })),
+    actEnemies: Object.fromEntries(engine.acts.map((a) => [a.id, a.enemies])),
+    bestiary: engine.bestiary,
+    circle: engine.circle,
+    potions: engine.potions.list.map((p) => ({ id: p.id, flat: p.flat })),
+    pointStats: engine.pointStats,
+    sharedStats: engine.partySharedStats,
+  },
   treeOps: { ops: treeOps.ops, conversions: treeOps.conversions, keystones: treeOps.keystones },
   names: {
     skills: byGameId(skillNames, (s) => ({ name: s.name, line: s.line })),

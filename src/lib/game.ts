@@ -95,6 +95,8 @@ export type Skill = {
   /** A debuff on the monster, which every hero hitting it gains from. */
   sharedDebuff: boolean
   damageScaled: boolean
+  /** The shape of an area skill ("nova", "queda"...), which sets how many monsters of a horde it reaches. */
+  area: string | null
 }
 
 /** [stat, mode, value, grows with level (0 or 1), only for melee or range] */
@@ -170,6 +172,20 @@ type GameData = {
     relativeChannels: Record<Stat, Element>
     skillChannels: Record<Stat, Element[]>
     dotWaitShare: Record<string, number>
+    /** Monsters an area shape reaches, by horde size: [horde size, targets] points. */
+    areaTargets: Record<string, [number, number][]>
+    /** Damage stats an area skill deals again to each extra target. */
+    areaStats: Stat[]
+    heroArea: number
+    /** Most targets an area skill counts: by class prefix ("mg", "ar"...), more for horde classes. */
+    areaCap: {
+      base: number
+      horde: number
+      byClass: Record<string, number>
+      hordePrefixes: string[]
+    }
+    /** Skills whose area in a fight differs from their listed shape. */
+    deliveryInFight: Record<string, string>
   }
   combat: {
     bps: number
@@ -221,6 +237,51 @@ type GameData = {
     basicCastSpeed: Record<string, number>
     basicCooldown: Record<string, number>
     basicNoMiss: Record<string, number>
+  }
+  /** Party slots and the average horde size of a regular fight. */
+  party: { maxHeroSlots: number; hordeSize: number }
+  /** What the whole account gives every hero, as the wiki's Party Builder counts it. */
+  account: {
+    runes: {
+      id: string
+      effect:
+        | { kind: "stat"; stat: Stat; amount: number }
+        | { kind: "statSet" | "statPct"; stats: Stats }
+    }[]
+    pets: {
+      id: string
+      bonus: Stats
+      bonusPct: Stats
+      unlock: {
+        kind: string
+        requirements?: { act: number; count: number }[]
+      }
+    }[]
+    actEnemies: Record<string, string[]>
+    bestiary: {
+      creatures: { id: string; biome: number; boss: boolean }[]
+      thresholds: { common: number[]; boss: number[] }
+      scale: number
+      perCreature: Stats
+      perBoss: Stats
+      allBosses: Stats
+      biome: Record<string, Stats>
+      fullBook: Stats
+    }
+    circle: {
+      center: number
+      talismanStat: Record<string, Stat>
+      fullEternal: Record<Stat, { borda: number; centro: number }>
+      parts: Record<"talisma" | "menor" | "maior", number>
+      eighths: Record<string, number>
+      rarities: string[]
+      divisor: number
+    }
+    potions: { id: string; flat: Stats }[]
+    /** Stats whose circle bonus is a pure percentage; others take the larger of the percentage and the flat. */
+    pointStats: Stat[]
+    /** Stats the account gives the party as a whole, split between its heroes. */
+    sharedStats: Stat[]
   }
   monster: {
     hpBase: number

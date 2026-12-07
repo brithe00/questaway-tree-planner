@@ -18,6 +18,7 @@ import {
   type Step,
   type UpgradePlan,
 } from "@/lib/bis"
+import { accountBonus } from "@/lib/account"
 import type { BisRequest, BisResponse } from "@/lib/bis.worker"
 import { className } from "@/lib/classes"
 import {
@@ -49,7 +50,7 @@ import {
   type Equipment,
   type Item,
 } from "@/lib/gear"
-import type { Hero } from "@/lib/save"
+import type { Account, Hero } from "@/lib/save"
 import { compact, formatStat, statLabel } from "@/lib/units"
 
 const SLOT_LABEL: Record<string, string> = {
@@ -112,17 +113,33 @@ const defaultSettings = (hero: Hero, team = false): BisSettings => ({
 let nextId = 0
 
 export function BisPanel({
-  hero,
-  party = [],
+  hero: profileHero,
+  party: profileParty = [],
   inventory,
   gems,
+  account,
 }: {
   hero: Hero
   /** The heroes of the profile that fight together, the bench left out. */
   party?: Hero[]
   inventory?: Item[]
   gems?: Record<string, number>
+  /** Runes, pets and the rest of the account, which strengthen every hero. */
+  account?: Account
 }) {
+  // The account's bonus goes on every hero, as in the game.
+  const { hero, party } = useMemo(() => {
+    const bonus = account
+      ? accountBonus(account, Math.max(1, profileParty.length))
+      : undefined
+    if (!bonus) return { hero: profileHero, party: profileParty }
+    const party = profileParty.map((h) => ({ ...h, account: bonus }))
+    const index = profileParty.indexOf(profileHero)
+    return {
+      hero: index >= 0 ? party[index] : { ...profileHero, account: bonus },
+      party,
+    }
+  }, [account, profileHero, profileParty])
   const [settings, setSettings] = useState(() =>
     defaultSettings(
       hero,
@@ -154,6 +171,7 @@ export function BisPanel({
     hero.skills,
     imported ? [inventory, gems] : null,
     team,
+    account,
   ])
   const settingsKey = JSON.stringify(settings)
   const [seenClass, setSeenClass] = useState(hero.classId)
@@ -593,8 +611,10 @@ function Result({
         <Metric label="Soins / s" value={r.healing} from={bare.healing} />
       </section>
       <p className="text-xs text-muted-foreground">
-        Contre un monstre normal de son niveau, sorts en moyenne sur le combat.
-        Entre parenthèses : le même héros sans équipement ni sorts.
+        Contre une horde de monstres normaux de son niveau (5,5 en moyenne,
+        comme le wiki) : les sorts de zone touchent plusieurs monstres, les
+        autres un seul. Sorts en moyenne sur le combat. Entre parenthèses : le
+        même héros sans équipement ni sorts.
       </p>
 
       <Separator />
@@ -639,9 +659,9 @@ function Result({
           coup.
         </p>
         <p>
-          Pas pris en compte : les effets scriptés d'une quarantaine de sorts,
-          les dégâts de zone sur une horde et les effets à +10. Les héros sur le
-          banc sont calculés seuls. L'arbre de talents est gardé tel quel.
+          Pas pris en compte : les effets scriptés d'une quarantaine de sorts et
+          les effets à +10. Les héros sur le banc sont calculés seuls. L'arbre
+          de talents est gardé tel quel.
         </p>
       </section>
     </>

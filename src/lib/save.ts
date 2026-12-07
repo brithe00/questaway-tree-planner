@@ -24,12 +24,123 @@ export type ParsedSave = {
   inventory?: Item[]
   /** Loose gems in the bag and the stash, by id ("ruby_t3"), with their count. */
   gems?: Record<string, number>
+  /** What the account gives every hero: runes, pets, bestiary, circle, potion. */
+  account?: Account
+}
+
+/** The parts of a save that strengthen every hero, kept as the save has them: the game data that says what they
+ * give loads later, with the BIS tab. */
+export type Account = {
+  /** Unlocked runes of the Codex. */
+  runes: string[]
+  /** Pets bought, and pets hatched or pinned; with the kills per monster that earn the others. */
+  pets: { bought: string[]; held: string[]; kills: Record<string, number> }
+  /** Bestiary kills per creature. */
+  bestiary: Record<string, number>
+  /** Talismans set in the circle, by position: rarity of the talisman, of its minor stones and major stone. */
+  circle: Record<
+    string,
+    { rarity: string; minors: string[]; major: string | null }
+  >
+  /** The potion active when the game was saved. */
+  potion: string | null
 }
 
 type Json = Record<string, unknown>
 
 const isObject = (v: unknown): v is Json =>
   typeof v === "object" && v !== null && !Array.isArray(v)
+const strings = (v: unknown) =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []
+const counts = (v: unknown): Record<string, number> =>
+  isObject(v)
+    ? Object.fromEntries(
+        Object.entries(v).filter(
+          (e): e is [string, number] => typeof e[1] === "number" && e[1] > 0
+        )
+      )
+    : {}
+
+function readCircle(v: unknown): Account["circle"] {
+  const out: Account["circle"] = {}
+  if (!isObject(v)) return out
+  for (const [pos, t] of Object.entries(v)) {
+    if (!isObject(t)) continue
+    // A game save: { raridade, menores, raridadesDasMenores, maior, raridadeDaMaior }; an export: our own shape.
+    if (typeof t.rarity === "string") {
+      out[pos] = {
+        rarity: t.rarity,
+        minors: strings(t.minors),
+        major: typeof t.major === "string" ? t.major : null,
+      }
+      continue
+    }
+    const minorRarities = Array.isArray(t.raridadesDasMenores)
+      ? t.raridadesDasMenores
+      : []
+    out[pos] = {
+      rarity: str(t.raridade) ?? "",
+      minors: (Array.isArray(t.menores) ? t.menores : []).map(
+        (_, i) => str(minorRarities[i]) ?? ""
+      ),
+      major: t.maior ? (str(t.raridadeDaMaior) ?? "") : null,
+    }
+  }
+  return out
+}
+
+/** The account part of a game save's state, or of an exported profile. */
+function readAccount(
+  state: Json | null,
+  exported: unknown
+): Account | undefined {
+  if (!state) {
+    if (!isObject(exported)) return undefined
+    const pets = isObject(exported.pets) ? exported.pets : {}
+    return {
+      runes: strings(exported.runes),
+      pets: {
+        bought: strings(pets.bought),
+        held: strings(pets.held),
+        kills: counts(pets.kills),
+      },
+      bestiary: counts(exported.bestiary),
+      circle: readCircle(exported.circle),
+      potion: str(exported.potion) ?? null,
+    }
+  }
+  const sim = isObject(state.sim) ? state.sim : {}
+  const petState = isObject(state.petState) ? state.petState : {}
+  let potion: string | null = null
+  for (const b of Array.isArray(state.buffs) ? state.buffs : []) {
+    if (!isObject(b) || typeof b.id !== "string") continue
+    if (typeof b.msRemaining === "number" && b.msRemaining <= 0) continue
+    potion = b.id
+    break
+  }
+  const account: Account = {
+    runes: isObject(state.runes) ? strings(state.runes.unlocked) : [],
+    pets: {
+      bought: strings(petState.entitlements),
+      held: [...strings(petState.destravados), ...strings(petState.fixados)],
+      kills: counts(sim.killsByEnemy),
+    },
+    bestiary: counts(sim.abatesDoBestiario),
+    circle: readCircle(
+      isObject(state.circulo) ? state.circulo.encaixados : undefined
+    ),
+    potion,
+  }
+  const empty =
+    !account.runes.length &&
+    !account.pets.bought.length &&
+    !account.pets.held.length &&
+    !Object.keys(account.pets.kills).length &&
+    !Object.keys(account.bestiary).length &&
+    !Object.keys(account.circle).length &&
+    !account.potion
+  return empty ? undefined : account
+}
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined)
 const int = (v: unknown) =>
@@ -245,6 +356,8 @@ export function parseSave(text: string, fileName: string): ParsedSave {
     if (sim || Object.keys(counts).length) gems = counts
   }
 
+  const account = readAccount(state, isObject(json) ? json.account : undefined)
+
   const name =
     isObject(json) && typeof json.name === "string" && json.name.trim()
       ? json.name
@@ -255,5 +368,6 @@ export function parseSave(text: string, fileName: string): ParsedSave {
     unknownNodes,
     ...(inventory ? { inventory } : {}),
     ...(gems ? { gems } : {}),
+    ...(account ? { account } : {}),
   }
 }

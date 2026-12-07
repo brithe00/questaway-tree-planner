@@ -7,7 +7,8 @@ import {
   type BisSettings,
   type HeroState,
 } from "@/lib/bis"
-import { fight, prepare, teamFight } from "@/lib/fight"
+import { areaExtra, fight, prepare, teamFight } from "@/lib/fight"
+import { skillById } from "@/lib/game"
 import type { Item } from "@/lib/gear"
 
 const settings: BisSettings = {
@@ -113,4 +114,12 @@ test("a party plan gives a bag item to one hero only", () => {
     (s) => s.change.kind === "equip" && s.change.item === ring
   )
   expect(worn).toHaveLength(1)
+})
+
+test("an area skill reaches more of a 5.5-monster horde, up to its class cap", () => {
+  // Frozen Gale lands as a nova: 3.51 targets, under the Mage's horde cap of 4.
+  expect(areaExtra(skillById.get("mg_34")!)).toBeCloseTo(2.51)
+  // Elemental Salvo is a nova too, but an Archer's area counts 3 targets at most.
+  expect(areaExtra(skillById.get("ar_35")!)).toBeCloseTo(2)
+  expect(areaExtra(skillById.get("mg_31")!)).toBe(0)
 })

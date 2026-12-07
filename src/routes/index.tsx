@@ -263,6 +263,7 @@ function TreePage() {
                       party={profile?.heroes.filter((h) => !h.bench)}
                       inventory={profile?.inventory}
                       gems={profile?.gems}
+                      account={profile?.account}
                     />
                   </Suspense>
                 </ScrollArea>

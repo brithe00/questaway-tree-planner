@@ -24,10 +24,11 @@ export type BisResponse = {
   error?: string
 }
 
-const bare = ({ classId, level, treeNodes }: HeroState) => ({
+const bare = ({ classId, level, treeNodes, account }: HeroState) => ({
   classId,
   level,
   treeNodes,
+  account,
 })
 
 // The search takes a few seconds for a party: it runs here so the page keeps responding.

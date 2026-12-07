@@ -1,3 +1,4 @@
+import { accountConversion } from "@/lib/account"
 import {
   boostersOf,
   ELEMENTS,
@@ -161,6 +162,23 @@ function uptime(skill: Skill, cdr: number) {
   )
 }
 
+/** Extra monsters an area skill reaches in an average horde, as the wiki's Party Builder counts them: the targets of
+ * its shape for the horde size, capped by class, minus the first. */
+export function areaExtra(skill: Skill) {
+  if (!skill.area) return 0
+  const shape = A.deliveryInFight[skill.id] ?? skill.area
+  const points = A.areaTargets[shape]
+  if (!points) return 0
+  const prefix = skill.id.slice(0, 2)
+  const cap =
+    A.areaCap.byClass[prefix] ??
+    (A.areaCap.hordePrefixes.includes(prefix)
+      ? A.areaCap.horde
+      : A.areaCap.base)
+  const targets = interpolate(points, game.party.hordeSize)
+  return Math.max(0, Math.min(cap, targets) - 1) * A.heroArea
+}
+
 /** What one slotted skill gives, worked out on its caster: a flat amount, or for a relative skill a share (in basis
  * points) of a stat that each receiver applies to its own sheet. */
 export type Cast = {
@@ -254,6 +272,9 @@ function castsOf(
           (add * wait * cd) / real
       )
     }
+    // An area hit or damage over time deals its damage again to the other monsters of the horde it reaches.
+    if ((skill.form.verb === "golpe" || isDot) && A.areaStats.includes(stat))
+      add = Math.round(add * (1 + areaExtra(skill)))
     if (stat === "regen" && !skill.selfHeal) healing += add * healDone
     casts.push({ stat, value: add, relative: false, party })
   }
@@ -534,7 +555,7 @@ export type Prepared = {
 }
 
 export function prepare(build: Build): Prepared {
-  const conversion = physicalConversion(build)
+  const conversion = accountConversion(physicalConversion(build), build.account)
   const convert = (s: Stats) => {
     const out = { ...s }
     if (conversion) {
