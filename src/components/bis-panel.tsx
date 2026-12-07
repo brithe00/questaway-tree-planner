@@ -19,7 +19,14 @@ import {
   type UpgradePlan,
 } from "@/lib/bis"
 import type { BisRequest, BisResponse } from "@/lib/bis.worker"
-import { fight, type FightResult, type Goal } from "@/lib/fight"
+import { className } from "@/lib/classes"
+import {
+  fight,
+  prepare,
+  teamFight,
+  type FightResult,
+  type Goal,
+} from "@/lib/fight"
 import {
   game,
   gameClass,
@@ -77,19 +84,24 @@ const ELEMENT_LABEL = {
   chaos: "chaos",
 }
 
-/** With a save, aim one rarity above the best the hero wears, Mythic at most: the next items worth farming. */
+/** With a save, aim one rarity above the best the hero wears, the next items worth farming; from Mythic up, the
+ * same rarity as its best. */
 function targetRarity(hero: Hero) {
   const worn = Object.values(hero.equipment ?? {}).flatMap((i) =>
     i && knownItem(i) ? [rarity(i.rarity).tier] : []
   )
-  const cap = rarity("mythic").tier
   if (!worn.length) return hero.equipment ? RARITIES[0].id : "mythic"
-  const tier = Math.min(cap, Math.max(...worn) + 1)
+  const best = Math.max(...worn)
+  const tier = best < rarity("mythic").tier ? best + 1 : best
   return RARITIES.find((r) => r.tier >= tier)?.id ?? "mythic"
 }
 
-const defaultSettings = (hero: Hero): BisSettings => ({
-  goal: gameClass(hero.classId).role === "warden" ? "healing" : "power",
+/** A party is scored on damage and life: healing counts through the life it gives, so a team has no healing goal. */
+const defaultGoal = (hero: Hero, team: boolean): Goal =>
+  !team && gameClass(hero.classId).role === "warden" ? "healing" : "power"
+
+const defaultSettings = (hero: Hero, team = false): BisSettings => ({
+  goal: defaultGoal(hero, team),
   rarity: targetRarity(hero),
   enhancement: 0,
   gemTier: 3,
@@ -101,14 +113,22 @@ let nextId = 0
 
 export function BisPanel({
   hero,
+  party = [],
   inventory,
   gems,
 }: {
   hero: Hero
+  /** The heroes of the profile that fight together, the bench left out. */
+  party?: Hero[]
   inventory?: Item[]
   gems?: Record<string, number>
 }) {
-  const [settings, setSettings] = useState(() => defaultSettings(hero))
+  const [settings, setSettings] = useState(() =>
+    defaultSettings(
+      hero,
+      hero.equipment !== undefined && !hero.bench && party.length > 1
+    )
+  )
   const [state, setState] = useState<
     | { status: "idle" }
     | { status: "running" }
@@ -123,6 +143,9 @@ export function BisPanel({
   const pending = useRef(0)
 
   const imported = hero.equipment !== undefined
+  // With a save, a hero of the fighting party is planned with its teammates.
+  const teamIndex = imported ? party.indexOf(hero) : -1
+  const team = teamIndex >= 0 && party.length > 1 ? party : null
   const heroKey = JSON.stringify([
     hero.classId,
     hero.level,
@@ -130,12 +153,13 @@ export function BisPanel({
     hero.equipment,
     hero.skills,
     imported ? [inventory, gems] : null,
+    team,
   ])
   const settingsKey = JSON.stringify(settings)
   const [seenClass, setSeenClass] = useState(hero.classId)
   if (hero.classId !== seenClass) {
     setSeenClass(hero.classId)
-    setSettings((s) => ({ ...s, goal: defaultSettings(hero).goal }))
+    setSettings((s) => ({ ...s, goal: defaultGoal(hero, team !== null) }))
   }
 
   useEffect(() => () => worker.current?.terminate(), [])
@@ -164,6 +188,7 @@ export function BisPanel({
       ...(imported
         ? { owned: { inventory: inventory ?? [], gems: gems ?? {} } }
         : {}),
+      ...(team ? { party: { heroes: team, index: teamIndex } } : {}),
     } satisfies BisRequest)
   }
 
@@ -175,12 +200,14 @@ export function BisPanel({
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <Current hero={hero} inventory={inventory} gems={gems} />
+      <Current hero={hero} team={team} inventory={inventory} gems={gems} />
       <section className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
-          {imported
-            ? "Cherche d'abord ce qui fait gagner le plus avec ce que le joueur possède déjà (inventaire, coffre, gemmes, points de sorts), puis les objets à viser ensuite, de la rareté choisie."
-            : "Cherche l'équipement, les gemmes, les enchantements et les sorts qui donnent le meilleur score à ce héros, avec son arbre actuel."}{" "}
+          {team
+            ? `Calcule l'équipe entière (${team.map((h) => className(h.classId)).join(", ")}) : les auras, les sorts de groupe et les affaiblissements du monstre comptent pour chaque héros qu'ils touchent, et le sac et les gemmes sont partagés. D'abord ce qui fait gagner le plus avec ce que le joueur possède déjà, puis les objets à viser ensuite, de la rareté choisie.`
+            : imported
+              ? "Cherche d'abord ce qui fait gagner le plus avec ce que le joueur possède déjà (inventaire, coffre, gemmes, points de sorts), puis les objets à viser ensuite, de la rareté choisie."
+              : "Cherche l'équipement, les gemmes, les enchantements et les sorts qui donnent le meilleur score à ce héros, avec son arbre actuel."}{" "}
           Les objets n'ont rien d'aléatoire : une base, une rareté et un niveau
           fixent leurs affixes.
         </p>
@@ -193,7 +220,7 @@ export function BisPanel({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {GOALS.map((g) => (
+              {GOALS.filter((g) => !team || g.id !== "healing").map((g) => (
                 <SelectItem key={g.id} value={g.id}>
                   {g.label}
                 </SelectItem>
@@ -265,12 +292,16 @@ export function BisPanel({
             <Sparkles />
           )}
           {state.status === "running"
-            ? "Calcul…"
+            ? team
+              ? "Calcul de l'équipe, quelques secondes…"
+              : "Calcul…"
             : state.status === "done"
               ? "Recalculer"
-              : imported
-                ? "Chercher les améliorations"
-                : "Calculer le BIS"}
+              : team
+                ? "Chercher les améliorations de l'équipe"
+                : imported
+                  ? "Chercher les améliorations"
+                  : "Calculer le BIS"}
         </Button>
         {stale && (
           <p className="text-xs text-muted-foreground">
@@ -285,7 +316,7 @@ export function BisPanel({
       </section>
 
       {state.status === "done" && state.result.plan && (
-        <Plan plan={state.result.plan} />
+        <Plan plan={state.result.plan} heroes={team ?? [hero]} />
       )}
       {state.status === "done" && (
         <Result result={state.result.bis} titled={!!state.result.plan} />
@@ -297,10 +328,12 @@ export function BisPanel({
 /** What the hero wears and casts today, as the imported save has it. */
 function Current({
   hero,
+  team,
   inventory,
   gems,
 }: {
   hero: Hero
+  team: Hero[] | null
   inventory?: Item[]
   gems?: Record<string, number>
 }) {
@@ -308,6 +341,11 @@ function Current({
   const result = useMemo((): FightResult | null => {
     if (!imported) return null
     try {
+      if (team)
+        return teamFight(
+          team.map((h) => prepare({ ...h, equipment: h.equipment ?? {} })),
+          team.map((h) => knownSkills(h.skills))
+        )[team.indexOf(hero)]
       return fight(
         { ...hero, equipment: hero.equipment ?? {} },
         knownSkills(hero.skills)
@@ -315,7 +353,7 @@ function Current({
     } catch {
       return null
     }
-  }, [hero, imported])
+  }, [hero, team, imported])
   if (!imported) return null
 
   const equipment: Equipment = hero.equipment ?? {}
@@ -326,7 +364,21 @@ function Current({
   return (
     <>
       <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium">Ce héros aujourd'hui</h2>
+        <h2 className="text-sm font-medium">
+          Ce héros aujourd'hui
+          {hero.bench && (
+            <span className="font-normal text-muted-foreground">
+              {" "}
+              · sur le banc, calculé seul
+            </span>
+          )}
+          {team && (
+            <span className="font-normal text-muted-foreground">
+              {" "}
+              · avec les bonus de son équipe
+            </span>
+          )}
+        </h2>
         {result && (
           <div className="grid grid-cols-3 gap-2 text-center">
             <Metric label="Dégâts / s" value={result.dps} />
@@ -364,6 +416,10 @@ function Current({
 }
 
 const percent = (gain: number) =>
+  gain >= 1
+    ? `×${(1 + gain).toLocaleString("fr-FR", { maximumFractionDigits: gain < 9 ? 1 : 0 })}`
+    : percentSmall(gain)
+const percentSmall = (gain: number) =>
   `+${(gain * 100).toLocaleString("fr-FR", { maximumFractionDigits: gain < 0.1 ? 1 : 0 })} %`
 
 const itemLabel = (item: Item) =>
@@ -408,13 +464,18 @@ function stepText(step: Step): ReactNode {
   }
 }
 
-function StepList({ steps }: { steps: Step[] }) {
+function StepList({ steps, heroes }: { steps: Step[]; heroes: Hero[] }) {
   return (
     <ol className="flex flex-col gap-1.5 text-sm">
       {steps.map((step, i) => (
         <li key={i} className="flex justify-between gap-3">
           <span>
             <span className="text-muted-foreground tabular-nums">{i + 1}.</span>{" "}
+            {heroes.length > 1 && (
+              <span className="text-muted-foreground">
+                {className(heroes[step.hero].classId)} ·{" "}
+              </span>
+            )}
             {stepText(step)}
           </span>
           <span className="shrink-0 font-medium text-emerald-500 tabular-nums">
@@ -426,40 +487,56 @@ function StepList({ steps }: { steps: Step[] }) {
   )
 }
 
+const total = (rs: FightResult[], k: "dps" | "healing") =>
+  rs.reduce((t, r) => t + r[k], 0)
+const average = (rs: FightResult[]) =>
+  rs.reduce((t, r) => t + r.survival, 0) / Math.max(1, rs.length)
+
 /** What to change first, with what the player owns; then what to look for. */
-function Plan({ plan }: { plan: UpgradePlan }) {
+function Plan({ plan, heroes }: { plan: UpgradePlan; heroes: Hero[] }) {
   const { current, after, steps, targets } = plan
+  const team = heroes.length > 1
   return (
     <>
       <Separator />
       <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium">Avec ce qu'il possède déjà</h2>
+        <h2 className="text-sm font-medium">
+          {team
+            ? "Avec ce que l'équipe possède déjà"
+            : "Avec ce qu'il possède déjà"}
+        </h2>
         {steps.length ? (
           <>
-            <StepList steps={steps} />
+            <StepList steps={steps} heroes={heroes} />
             <div className="grid grid-cols-3 gap-2 text-center">
-              <Metric label="Dégâts / s" value={after.dps} from={current.dps} />
               <Metric
-                label="Survie"
-                value={after.survival}
-                from={current.survival}
+                label={team ? "Dégâts / s, total" : "Dégâts / s"}
+                value={total(after, "dps")}
+                from={total(current, "dps")}
+              />
+              <Metric
+                label={team ? "Survie moyenne" : "Survie"}
+                value={average(after)}
+                from={average(current)}
               />
               <Metric
                 label="Soins / s"
-                value={after.healing}
-                from={current.healing}
+                value={total(after, "healing")}
+                from={total(current, "healing")}
               />
             </div>
             <p className="text-xs text-muted-foreground">
-              Dans l'ordre : chaque gain compte les changements d'avant. Entre
-              parenthèses : le héros aujourd'hui. Redistribuer les sorts peut
-              coûter quelque chose en jeu, l'outil ne le sait pas.
+              Dans l'ordre : chaque gain compte les changements d'avant
+              {team ? " et vaut pour toute l'équipe" : ""}. Entre parenthèses :
+              {team ? " l'équipe" : " le héros"} aujourd'hui. Redistribuer les
+              sorts peut coûter quelque chose en jeu, l'outil ne le sait pas.
             </p>
           </>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Rien à gagner avec l'inventaire, les gemmes ou les sorts : le héros
-            tire déjà le meilleur de ce qu'il a.
+            Rien à gagner avec l'inventaire, les gemmes ou les sorts :{" "}
+            {team ? "l'équipe tire" : "le héros tire"} déjà le meilleur de ce
+            qu'il y a.
           </p>
         )}
       </section>
@@ -469,11 +546,11 @@ function Plan({ plan }: { plan: UpgradePlan }) {
         <h2 className="text-sm font-medium">À chercher ensuite</h2>
         {targets.length ? (
           <>
-            <StepList steps={targets.slice(0, 6)} />
+            <StepList steps={targets.slice(0, 8)} heroes={heroes} />
             <p className="text-xs text-muted-foreground">
-              Les objets de l'équipement idéal plus bas, essayés un par un sur
-              le héros après les changements ci-dessus. Change la rareté pour
-              viser plus ou moins haut.
+              Les objets de l'équipement idéal de chaque héros, essayés un par
+              un après les changements ci-dessus. Change la rareté pour viser
+              plus ou moins haut.
             </p>
           </>
         ) : (
@@ -562,10 +639,9 @@ function Result({
           coup.
         </p>
         <p>
-          Pas pris en compte : le reste du groupe (auras et soins reçus d'autres
-          héros), les effets scriptés d'une quarantaine de sorts, les dégâts de
-          zone sur une horde et les effets à +10. L'arbre de talents est gardé
-          tel quel.
+          Pas pris en compte : les effets scriptés d'une quarantaine de sorts,
+          les dégâts de zone sur une horde et les effets à +10. Les héros sur le
+          banc sont calculés seuls. L'arbre de talents est gardé tel quel.
         </p>
       </section>
     </>

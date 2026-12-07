@@ -2,6 +2,8 @@ import {
   fightPrepared,
   prepare,
   score,
+  teamFight,
+  teamScore,
   type FightResult,
   type Goal,
   type Prepared,
@@ -126,19 +128,17 @@ function requirements(bar: Skill[]): Record<string, number>[] {
  * score most, among the slotted skills, the skills that boost them (+2% a rank) and their line-mates (+1% a point).
  */
 function allocate(
-  prep: Prepared,
   bar: Skill[],
   points: number,
-  goal: Goal
+  evaluateSkills: (s: Skills) => number
 ): { skills: Skills; score: number } | null {
-  const level = prep.build.level
   let best: { skills: Skills; score: number } | null = null
   for (const required of requirements(bar)) {
     if (spent(required) > points) continue
     const ranks = { ...required }
     const ids = bar.map((s) => s.id)
     const evaluate = (r: Record<string, number>) =>
-      score(fightPrepared(prep, { ranks: r, bar: ids }), goal, level)
+      evaluateSkills({ ranks: r, bar: ids })
     let current = evaluate(ranks)
     const helpers = new Set<string>()
     for (const s of bar) {
@@ -179,25 +179,24 @@ function* combinations<T>(
     yield* combinations(items, k, i + 1, [...picked, items[i]])
 }
 
-/** The best bar and ranks for a build: scores every skill alone, then tries bars from the strongest few. */
+/** The best bar and ranks for a build: scores every skill alone, then tries bars from the strongest few. Scores the
+ * hero alone unless given another measure, such as its party's. */
 export function planSkills(
   prep: Prepared,
-  settings: BisSettings
+  settings: BisSettings,
+  evaluate: (s: Skills) => number = (s) =>
+    score(fightPrepared(prep, s), settings.goal, prep.build.level)
 ): { skills: Skills; score: number } {
   const points = skillPoints(prep.build.level)
   const empty = {
     skills: { ranks: {}, bar: [] },
-    score: score(
-      fightPrepared(prep, { ranks: {}, bar: [] }),
-      settings.goal,
-      prep.build.level
-    ),
+    score: evaluate({ ranks: {}, bar: [] }),
   }
   if (points < 1) return empty
   const singles = skillsOf(prep.build.classId)
     .map((s) => ({
       skill: s,
-      plan: allocate(prep, [s], points, settings.goal),
+      plan: allocate([s], points, evaluate),
     }))
     .filter((x) => x.plan !== null)
     .sort((a, b) => b.plan!.score - a.plan!.score)
@@ -210,7 +209,7 @@ export function planSkills(
   const pool = singles.slice(0, 6).map((x) => x.skill)
   let best = singles[0].plan!
   for (const bar of combinations(pool, Math.min(size, pool.length))) {
-    const plan = allocate(prep, bar, points, settings.goal)
+    const plan = allocate(bar, points, evaluate)
     if (plan && plan.score > best.score) best = plan
   }
   return best
@@ -414,128 +413,198 @@ export type Change =
   /** An item to look for: the recommended one for this slot. */
   | { kind: "target"; slot: Slot; item: Item; replaces: Item | null }
 
-/** A change and the score after it. `gain` is relative to the score before it: 0.1 is +10%. */
-export type Step = { change: Change; score: number; gain: number }
+/** A change to one hero of the plan and the score after it. `gain` is relative to the score before it: 0.1 is +10%. */
+export type Step = { hero: number; change: Change; score: number; gain: number }
 
 export type UpgradePlan = {
-  /** The hero as the save has it. */
-  current: FightResult
-  /** Changes made with what the player owns, best first, each counted after the ones before it. */
+  /** The heroes as the save has them. */
+  current: FightResult[]
+  /** Changes made with what the player owns, each counted after the ones before it. */
   steps: Step[]
-  /** The hero once those steps are made. */
-  after: FightResult
-  /** Recommended items, each tried alone on the hero after the steps, best first. */
+  /** The heroes once those steps are made. */
+  after: FightResult[]
+  /** Recommended items, each tried alone after the steps, best first. */
   targets: Step[]
 }
 
 export type HeroState = Hero & { equipment?: Equipment; skills?: Skills }
 
-const MAX_STEPS = 10
+const MAX_STEPS = 12
 
+/**
+ * Upgrades for one hero or a whole party, from what the player owns: bag and stash items, loose gems, skill points.
+ * A party is scored together, so a hero's party buffs and monster debuffs count for every hero they reach, and the
+ * bag and gems are shared out instead of offered to each hero. Skills first, then items and gems one at a time,
+ * the best change each time; then the recommended items (`bis`, one per hero) worth looking for.
+ */
 export function planUpgrades(
-  hero: HeroState,
+  heroes: HeroState[],
   inventory: Item[],
   gemStock: Record<string, number>,
-  bis: BisResult,
+  bis: BisResult[],
   settings: BisSettings
 ): UpgradePlan {
-  const build = (eq: Equipment): Build => ({ ...hero, equipment: eq })
-  const evaluate = (eq: Equipment, skills: Skills) =>
-    score(fightPrepared(prepare(build(eq)), skills), settings.goal, hero.level)
+  const levels = heroes.map((h) => h.level)
+  const cache = heroes.map(() => new Map<Equipment, Prepared>())
+  const prep = (i: number, eq: Equipment) => {
+    let p = cache[i].get(eq)
+    if (!p) cache[i].set(eq, (p = prepare({ ...heroes[i], equipment: eq })))
+    return p
+  }
+  const results = (eqs: Equipment[], sks: Skills[]) => {
+    const preps = eqs.map((eq, i) => prep(i, eq))
+    return heroes.length === 1
+      ? [fightPrepared(preps[0], sks[0])]
+      : teamFight(preps, sks)
+  }
+  const evaluate = (eqs: Equipment[], sks: Skills[]) =>
+    heroes.length === 1
+      ? score(results(eqs, sks)[0], settings.goal, levels[0])
+      : teamScore(results(eqs, sks), settings.goal, levels)
 
-  let equipment: Equipment = { ...(hero.equipment ?? {}) }
-  let skills = knownSkills(hero.skills)
+  const equipment = heroes.map((h) => ({ ...(h.equipment ?? {}) }))
+  const skills = heroes.map((h) => knownSkills(h.skills))
   let bag = inventory.filter(knownItem)
   const gems = { ...gemStock }
+  const start = results(equipment, skills)
   let current = evaluate(equipment, skills)
-  const start = fightPrepared(prepare(build(equipment)), skills)
   const steps: Step[] = []
+  const push = (hero: number, change: Change, s: number) => {
+    steps.push({ hero, change, score: s, gain: s / current - 1 })
+    current = s
+  }
   const sameSkills = (a: Skills, b: Skills) =>
     JSON.stringify([a.bar, Object.entries(a.ranks).sort()]) ===
     JSON.stringify([b.bar, Object.entries(b.ranks).sort()])
+  const withOne = <T>(list: T[], i: number, v: T) =>
+    list.map((x, j) => (j === i ? v : x))
+
+  const replanSkills = () => {
+    heroes.forEach((_, i) => {
+      const plan = planSkills(prep(i, equipment[i]), settings, (s) =>
+        evaluate(equipment, withOne(skills, i, s))
+      )
+      if (
+        plan.score > current * (1 + 1e-4) &&
+        !sameSkills(plan.skills, skills[i])
+      ) {
+        skills[i] = plan.skills
+        push(i, { kind: "skills", skills: plan.skills }, plan.score)
+      }
+    })
+  }
+  replanSkills()
+
+  // The best tier in stock of each gem; any empty socket of an item takes it the same way.
+  const bestGems = () => {
+    const best = new Map<string, string>()
+    for (const [id, n] of Object.entries(gems)) {
+      const g = gemById.get(id)
+      if (n < 1 || !g) continue
+      const now = gemById.get(best.get(g.base) ?? "")
+      if (!now || g.tier > now.tier) best.set(g.base, id)
+    }
+    return [...best.values()]
+  }
 
   while (steps.length < MAX_STEPS) {
-    let best: { change: Change; score: number } | null = null
-    const consider = (change: Change, s: number) => {
+    let best: { hero: number; change: Change; score: number } | null = null
+    const consider = (hero: number, change: Change, eq: Equipment) => {
+      const s = evaluate(withOne(equipment, hero, eq), skills)
       if (s > current * (1 + 1e-4) && (!best || s > best.score))
-        best = { change, score: s }
+        best = { hero, change, score: s }
     }
-
-    for (const item of bag)
-      for (const slot of SLOTS)
-        if (canWear(hero, slot, item))
-          consider(
-            { kind: "equip", slot, item, replaces: equipment[slot] ?? null },
-            evaluate({ ...equipment, [slot]: item }, skills)
-          )
-
-    for (const slot of SLOTS) {
-      const item = equipment[slot]
-      if (!item || !knownItem(item)) continue
-      item.gems.forEach((g, socket) => {
-        if (g !== null) return
-        for (const [gem, n] of Object.entries(gems)) {
-          if (n < 1 || !gemById.has(gem)) continue
-          const gemsAfter = item.gems.map((x, i) => (i === socket ? gem : x))
-          consider(
-            { kind: "gem", slot, socket, gem },
-            evaluate(
-              { ...equipment, [slot]: { ...item, gems: gemsAfter } },
-              skills
+    heroes.forEach((hero, i) => {
+      for (const item of bag)
+        for (const slot of SLOTS)
+          if (canWear(hero, slot, item))
+            consider(
+              i,
+              {
+                kind: "equip",
+                slot,
+                item,
+                replaces: equipment[i][slot] ?? null,
+              },
+              { ...equipment[i], [slot]: item }
             )
+      const stock = bestGems()
+      for (const slot of SLOTS) {
+        const item = equipment[i][slot]
+        if (!item || !knownItem(item)) continue
+        const socket = item.gems.indexOf(null)
+        if (socket < 0) continue
+        for (const gem of stock)
+          consider(
+            i,
+            { kind: "gem", slot, socket, gem },
+            {
+              ...equipment[i],
+              [slot]: {
+                ...item,
+                gems: item.gems.map((x, k) => (k === socket ? gem : x)),
+              },
+            }
           )
-        }
-      })
-    }
-
-    const plan = planSkills(prepare(build(equipment)), settings)
-    if (!sameSkills(plan.skills, skills))
-      consider({ kind: "skills", skills: plan.skills }, plan.score)
-
+      }
+    })
     if (!best) break
-    const { change, score: s } = best as { change: Change; score: number }
+    const {
+      hero: i,
+      change,
+      score: s,
+    } = best as {
+      hero: number
+      change: Change
+      score: number
+    }
     if (change.kind === "equip") {
-      bag = bag.filter((i) => i !== change.item)
+      bag = bag.filter((x) => x !== change.item)
       if (change.replaces) bag.push(change.replaces)
-      equipment = { ...equipment, [change.slot]: change.item }
+      equipment[i] = { ...equipment[i], [change.slot]: change.item }
     } else if (change.kind === "gem") {
-      const item = equipment[change.slot]!
+      const item = equipment[i][change.slot]!
       gems[change.gem] -= 1
-      equipment = {
-        ...equipment,
+      equipment[i] = {
+        ...equipment[i],
         [change.slot]: {
           ...item,
-          gems: item.gems.map((x, i) => (i === change.socket ? change.gem : x)),
+          gems: item.gems.map((x, k) => (k === change.socket ? change.gem : x)),
         },
       }
-    } else if (change.kind === "skills") skills = change.skills
-    steps.push({ change, score: s, gain: s / current - 1 })
-    current = s
+    }
+    push(i, change, s)
   }
 
   const targets: Step[] = []
-  for (const slot of SLOTS) {
-    const item = bis.equipment[slot]
-    if (!item) continue
-    const s = evaluate({ ...equipment, [slot]: item }, skills)
-    if (s > current * (1 + 1e-4))
-      targets.push({
-        change: {
-          kind: "target",
-          slot,
-          item,
-          replaces: equipment[slot] ?? null,
-        },
-        score: s,
-        gain: s / current - 1,
-      })
-  }
+  heroes.forEach((_, i) => {
+    for (const slot of SLOTS) {
+      const item = bis[i]?.equipment[slot]
+      if (!item) continue
+      const s = evaluate(
+        withOne(equipment, i, { ...equipment[i], [slot]: item }),
+        skills
+      )
+      if (s > current * (1 + 1e-4))
+        targets.push({
+          hero: i,
+          change: {
+            kind: "target",
+            slot,
+            item,
+            replaces: equipment[i][slot] ?? null,
+          },
+          score: s,
+          gain: s / current - 1,
+        })
+    }
+  })
   targets.sort((a, b) => b.gain - a.gain)
 
   return {
     current: start,
     steps,
-    after: fightPrepared(prepare(build(equipment)), skills),
+    after: results(equipment, skills),
     targets,
   }
 }

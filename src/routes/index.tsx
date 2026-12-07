@@ -260,6 +260,7 @@ function TreePage() {
                     <BisPanel
                       key={`${profile?.id}-${heroIndex}`}
                       hero={hero}
+                      party={profile?.heroes.filter((h) => !h.bench)}
                       inventory={profile?.inventory}
                       gems={profile?.gems}
                     />

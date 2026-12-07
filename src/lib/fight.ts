@@ -161,25 +161,37 @@ function uptime(skill: Skill, cdr: number) {
   )
 }
 
-/** How much a bar's skills add to the sheet, on average over a fight. Unlike the wiki's Party Builder, which shows
- * buffs as if always on, timed effects count for the share of the fight they last. */
-function addSkills(
+/** What one slotted skill gives, worked out on its caster: a flat amount, or for a relative skill a share (in basis
+ * points) of a stat that each receiver applies to its own sheet. */
+export type Cast = {
+  stat: Stat
+  value: number
+  relative: boolean
+  /** Party skills reach every hero, and so do debuffs on the monster that every hero then hits. */
+  party: boolean
+}
+
+/** The casts of a bar, and the healing they give the party each second, Healing Done included. Unlike the wiki's
+ * Party Builder, which shows buffs as if always on, timed effects count for the share of the fight they last. */
+function castsOf(
   build: Build,
   skills: Skills,
   sheet: Stats,
   damage: Damage,
   treeFree: Damage | null
-) {
-  const out = { ...sheet }
-  /** Healing the bar gives the party each second, Healing Done included. */
+): { casts: Cast[]; healing: number } {
+  const casts: Cast[] = []
   let healing = 0
   const healDone = 1 + Math.max(-bps, sheet.healPower ?? 0) / bps
   const tree = treeBonus(build.treeNodes, build.classId, build.level)
-  const relatives: { stat: Stat; value: number }[] = []
   for (const id of skills.bar) {
     const skill = skillById.get(id)
     const rank = skills.ranks[id] ?? 0
     if (!skill || rank < 1) continue
+    const party =
+      skill.target === "party" ||
+      (skill.sharedDebuff &&
+        (skill.target === "single" || skill.target === "aoe"))
     const isDot = skill.form.verb === "dot"
     let power =
       skillPower(id, skills.ranks) *
@@ -190,7 +202,12 @@ function addSkills(
     const stat = skill.effect.stat
     const value = skill.effect.base + skill.effect.perLevel * Math.max(1, rank)
     if (skill.relative) {
-      relatives.push({ stat, value: value * power })
+      casts.push({ stat, value: value * power, relative: true, party })
+      if (stat === "regen" && !skill.selfHeal)
+        healing +=
+          Math.round(
+            (relativeBase(stat, sheet, damage) * value * power) / bps
+          ) * healDone
       continue
     }
     // Skills on Bleed, Poison, Burn, Decay, Thorns and Absorption take the tree's bonus to their stat, with the
@@ -237,14 +254,22 @@ function addSkills(
           (add * wait * cd) / real
       )
     }
-    out[stat] = (out[stat] ?? 0) + add
     if (stat === "regen" && !skill.selfHeal) healing += add * healDone
+    casts.push({ stat, value: add, relative: false, party })
   }
+  return { casts, healing }
+}
 
-  // Relative skills: a share of the stat, the strongest armor break only, amplifiers through their soft cap.
+/** A receiver's sheet with casts on it: flat amounts added, relative shares of its own stats, the strongest armor
+ * break only, amplifiers through their soft cap. */
+function applyCasts(sheet: Stats, damage: Damage, casts: Cast[]): Stats {
+  const out = { ...sheet }
+  for (const c of casts)
+    if (!c.relative) out[c.stat] = (out[c.stat] ?? 0) + c.value
   let pen = 0
   let ampBps = 0
-  for (const r of relatives) {
+  for (const r of casts) {
+    if (!r.relative) continue
     if (A.amplifierStats.includes(r.stat)) {
       ampBps += r.value
       continue
@@ -254,21 +279,20 @@ function addSkills(
     )
     if (r.stat === "penetration") pen = Math.max(pen, add)
     else out[r.stat] = (out[r.stat] ?? 0) + add
-    if (r.stat === "regen") healing += add * healDone
   }
   out.penetration += pen
   if (ampBps > 0) {
     const now = amplifier(out)
     const gain =
       amplifierSoft((bps + amplifierSoft(now)) * (1 + ampBps / bps) - bps) - now
-    for (const r of relatives) {
-      if (!A.amplifierStats.includes(r.stat)) continue
+    for (const r of casts) {
+      if (!r.relative || !A.amplifierStats.includes(r.stat)) continue
       const scale = r.stat === "charges" ? 1 : C.amplifierScale
       out[r.stat] =
         (out[r.stat] ?? 0) + Math.round((gain * (r.value / ampBps)) / scale)
     }
   }
-  return { stats: out, healing }
+  return out
 }
 
 // ---- Monsters ----------------------------------------------------------------------------------------------
@@ -540,10 +564,9 @@ function monsterAt(level: number, element: Element | null) {
   return m
 }
 
-export function fightPrepared(prep: Prepared, skills: Skills): FightResult {
+function resolve(prep: Prepared, casts: Cast[], healing: number): FightResult {
   const { build } = prep
-  const added = addSkills(build, skills, prep.sheet, prep.damage, prep.treeFree)
-  const stats = prep.convert(added.stats)
+  const stats = prep.convert(applyCasts(prep.sheet, prep.damage, casts))
   const front = gameClass(build.classId).role === "guardian"
   const dps = damagePerSecond(build, stats, monsterAt(build.level, null), front)
   const ehp = (e: Element | null) =>
@@ -552,15 +575,49 @@ export function fightPrepared(prep: Prepared, skills: Skills): FightResult {
     stats,
     dps,
     survival: Math.sqrt(ehp(null) * geomean(ELEMENTS.map(ehp))),
-    healing: added.healing,
+    healing,
     front,
   }
+}
+
+const castsFor = (prep: Prepared, skills: Skills) =>
+  castsOf(prep.build, skills, prep.sheet, prep.damage, prep.treeFree)
+
+/** One hero alone: its party skills reach only itself. */
+export function fightPrepared(prep: Prepared, skills: Skills): FightResult {
+  const { casts, healing } = castsFor(prep, skills)
+  return resolve(prep, casts, healing)
+}
+
+/**
+ * A party fighting together: each hero gets its own casts plus the party skills and monster debuffs of the others,
+ * worked out on their caster and applied to its own sheet, as the wiki's Party Builder does.
+ */
+export function teamFight(preps: Prepared[], skills: Skills[]): FightResult[] {
+  const all = preps.map((p, i) => castsFor(p, skills[i]))
+  return preps.map((p, i) =>
+    resolve(
+      p,
+      [
+        ...all[i].casts,
+        ...all.flatMap((o, j) =>
+          j === i ? [] : o.casts.filter((c) => c.party)
+        ),
+      ],
+      all[i].healing
+    )
+  )
 }
 
 export const fight = (build: Build, skills: Skills) =>
   fightPrepared(prepare(build), skills)
 
 export type Goal = "power" | "damage" | "survival" | "healing"
+
+/** The life a hero brings to its power: all of its survival on the front line; behind it, a fixed reference plus
+ * half its survival, since monsters go for the guardians first. */
+const lifeOf = (r: FightResult, level: number) =>
+  r.front ? r.survival : referenceLife(level) + 0.5 * r.survival
 
 /** Power is √(damage × survival), as the wiki's own hero power: a hero behind the front line counts its survival
  * at half, on top of a fixed reference, since monsters go for the guardians first. */
@@ -569,6 +626,21 @@ export function score(r: FightResult, goal: Goal, level: number): number {
   if (goal === "survival") return r.survival
   // Healing first, the hero's own power only to tell equal heals apart.
   if (goal === "healing") return r.healing + 1e-6 * score(r, "power", level)
-  const life = r.front ? r.survival : referenceLife(level) + 0.5 * r.survival
-  return Math.sqrt(Math.max(0, r.dps) * life)
+  return Math.sqrt(Math.max(0, r.dps) * lifeOf(r, level))
+}
+
+/** A party's score: its total damage, its heroes' average life, or both as √(damage × life). Healing counts through
+ * the life it gives the others, so the healing goal scores like power. */
+export function teamScore(
+  results: FightResult[],
+  goal: Goal,
+  levels: number[]
+): number {
+  const dps = results.reduce((t, r) => t + Math.max(0, r.dps), 0)
+  if (goal === "damage") return dps
+  const life =
+    results.reduce((t, r, i) => t + lifeOf(r, levels[i]), 0) /
+    Math.max(1, results.length)
+  if (goal === "survival") return life
+  return Math.sqrt(dps * life)
 }

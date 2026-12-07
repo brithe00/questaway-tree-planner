@@ -92,6 +92,8 @@ export type Skill = {
   form: SkillForm
   relative: boolean
   selfHeal: boolean
+  /** A debuff on the monster, which every hero hitting it gains from. */
+  sharedDebuff: boolean
   damageScaled: boolean
 }
 

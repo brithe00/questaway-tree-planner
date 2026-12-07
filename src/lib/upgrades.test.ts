@@ -1,6 +1,13 @@
 import { expect, test } from "vitest"
 
-import { bestInSlot, canWear, planUpgrades, type BisSettings } from "@/lib/bis"
+import {
+  bestInSlot,
+  canWear,
+  planUpgrades,
+  type BisSettings,
+  type HeroState,
+} from "@/lib/bis"
+import { fight, prepare, teamFight } from "@/lib/fight"
 import type { Item } from "@/lib/gear"
 
 const settings: BisSettings = {
@@ -42,10 +49,10 @@ test("the plan wears a better weapon from the bag, sockets owned gems and spends
   const tooHigh = item({ rarity: "mythic", itemLevel: 50 })
   const bis = bestInSlot(hero, settings)
   const plan = planUpgrades(
-    hero,
+    [hero],
     [better, tooHigh],
     { ruby_t2: 1 },
-    bis,
+    [bis],
     settings
   )
   const kinds = plan.steps.map((s) => s.change.kind)
@@ -55,11 +62,55 @@ test("the plan wears a better weapon from the bag, sockets owned gems and spends
   const equip = plan.steps.find((s) => s.change.kind === "equip")!.change
   expect(equip.kind === "equip" && equip.item).toBe(better)
   for (const s of plan.steps) expect(s.gain).toBeGreaterThan(0)
-  expect(plan.after.dps).toBeGreaterThan(plan.current.dps)
+  expect(plan.after[0].dps).toBeGreaterThan(plan.current[0].dps)
   // The recommended items are rare at level 30: the bare armor slots all gain.
   expect(
     plan.targets.some(
       (t) => t.change.kind === "target" && t.change.slot === "armor"
     )
   ).toBe(true)
+})
+
+const healer: HeroState = {
+  classId: "priest",
+  level: 100,
+  treeNodes: [],
+  equipment: {},
+  // Collective Blessing: a Crit Chance aura for the whole party.
+  skills: {
+    ranks: { pr_44: 10, pr_41: 5, pr_42: 5, pr_43: 5 },
+    bar: ["pr_44"],
+  },
+}
+const archer: HeroState = {
+  classId: "archer",
+  level: 100,
+  treeNodes: [],
+  equipment: {},
+  skills: { ranks: {}, bar: [] },
+}
+
+test("a party aura reaches the other heroes, worked out on each one's own sheet", () => {
+  const skills = [healer.skills!, archer.skills!]
+  const [, together] = teamFight(
+    [healer, archer].map((h) => prepare({ ...h, equipment: {} })),
+    skills
+  )
+  const alone = fight({ ...archer, equipment: {} }, archer.skills!)
+  expect(together.stats.critChance).toBeGreaterThan(alone.stats.critChance)
+  expect(together.dps).toBeGreaterThan(alone.dps)
+})
+
+test("a party plan gives a bag item to one hero only", () => {
+  const ring = item({ base: "jwl_ring_heavy", rarity: "rare", itemLevel: 100 })
+  const party = [
+    { ...archer, equipment: {} },
+    { ...archer, classId: "engineer", equipment: {} },
+  ]
+  const bis = party.map((h) => bestInSlot(h, settings))
+  const plan = planUpgrades(party, [ring], {}, bis, settings)
+  const worn = plan.steps.filter(
+    (s) => s.change.kind === "equip" && s.change.item === ring
+  )
+  expect(worn).toHaveLength(1)
 })

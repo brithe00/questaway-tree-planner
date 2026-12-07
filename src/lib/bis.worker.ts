@@ -12,8 +12,10 @@ export type BisRequest = {
   id: number
   hero: HeroState
   settings: BisSettings
-  /** With a save: the items and gems the player owns, to plan upgrades from what the hero wears. */
+  /** With a save: the items and gems the player owns, to plan upgrades from what the heroes wear. */
   owned?: { inventory: Item[]; gems: Record<string, number> }
+  /** The fighting party the hero belongs to, planned together, and the hero's place in it. */
+  party?: { heroes: HeroState[]; index: number }
 }
 
 export type BisResponse = {
@@ -22,16 +24,26 @@ export type BisResponse = {
   error?: string
 }
 
-// The search takes up to a few seconds: it runs here so the page keeps responding.
+const bare = ({ classId, level, treeNodes }: HeroState) => ({
+  classId,
+  level,
+  treeNodes,
+})
+
+// The search takes a few seconds for a party: it runs here so the page keeps responding.
 self.onmessage = (e: MessageEvent<BisRequest>) => {
-  const { id, hero, settings, owned } = e.data
+  const { id, hero, settings, owned, party } = e.data
   try {
-    const { classId, level, treeNodes } = hero
-    const bis = bestInSlot({ classId, level, treeNodes }, settings)
+    const team = party?.heroes ?? [hero]
+    const index = party?.index ?? 0
+    const bis = team.map((h) => bestInSlot(bare(h), settings))
     const plan = owned
-      ? planUpgrades(hero, owned.inventory, owned.gems, bis, settings)
+      ? planUpgrades(team, owned.inventory, owned.gems, bis, settings)
       : null
-    self.postMessage({ id, result: { bis, plan } } satisfies BisResponse)
+    self.postMessage({
+      id,
+      result: { bis: bis[index], plan },
+    } satisfies BisResponse)
   } catch (error) {
     self.postMessage({
       id,
