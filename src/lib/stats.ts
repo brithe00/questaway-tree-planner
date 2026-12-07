@@ -47,6 +47,19 @@ const STATS: Record<string, StatInfo> = {
   moveSpeed: { label: "Move speed", scale: 1, group: "pace" },
   cdr: { label: "Cooldown reduction", scale: 1, group: "pace" },
   manaRegen: { label: "Cooldown reduction (mana regen)", scale: 0.4, group: "pace" },
+  critMult: { label: "Crit damage", scale: 1, group: "attack" },
+  charges: { label: "Charges", scale: 1, group: "attack" },
+  allResistCap: { label: "Max resistances", scale: 1, group: "defence" },
+  chaosResistCap: { label: "Max chaos resistance", scale: 1, group: "defence" },
+  defenseCap: { label: "Defense cap", scale: 1, group: "defence" },
+  blockCap: { label: "Block cap", scale: 1, group: "defence" },
+  spellBlockCap: { label: "Spell block cap", scale: 1, group: "defence" },
+  evasionCap: { label: "Dodge cap", scale: 1, group: "defence" },
+  spellEvasionCap: { label: "Spell dodge cap", scale: 1, group: "defence" },
+  elemBlock: { label: "Elemental block", scale: 1, group: "defence" },
+  thornsGrowth: { label: "Thorns growth", scale: 1, group: "defence" },
+  chill: { label: "Chill", scale: 1, group: "elemental" },
+  blind: { label: "Blind", scale: 1, group: "chaos" },
 }
 
 const statInfo = (stat: string): StatInfo =>
