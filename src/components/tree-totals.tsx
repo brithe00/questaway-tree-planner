@@ -74,8 +74,8 @@ const percent = (x: number) =>
 type Line = { stat: Stat; value: string; penalty: string | null }
 
 /**
- * What the tree gives a hero, as the game's attribute screen shows it: "% increased" and keystone multipliers
- * combined into one figure, flat values after their multiplier, and a multiplier below 1 also shown on its own.
+ * What the tree gives a hero, as the game's attribute screen shows it: flat values first, after every % and
+ * multiplier of their stat; then the % with the keystones' "more" folded in, except a "less", which shows apart.
  */
 function lines(nodes: NodeId[], classId: string, level: number): Line[] {
   const { flat, pct, more } = treeBonus(nodes, classId, level)
@@ -87,19 +87,23 @@ function lines(nodes: NodeId[], classId: string, level: number): Line[] {
   const out: Line[] = []
   for (const stat of stats) {
     const m = more[stat] ?? 1
+    const increased = 1 + (pct[stat] ?? 0) / bps
     const penalty = m < 1 ? percent(m - 1) : null
-    if (pct[stat] || (!flat[stat] && m !== 1))
-      out.push({
-        stat,
-        value: `${percent((1 + (pct[stat] ?? 0) / bps) * m - 1)} ${statLabel(stat)}`,
-        penalty,
-      })
+    const shown = m < 1 ? increased : increased * m
     if (flat[stat])
       out.push({
         stat,
-        value: formatStat(stat, flat[stat] * m, true),
-        penalty: pct[stat] ? null : penalty,
+        value: formatStat(stat, flat[stat] * increased * m, true),
+        penalty: shown === 1 ? penalty : null,
       })
+    if (shown !== 1)
+      out.push({
+        stat,
+        value: `${percent(shown - 1)} ${statLabel(stat)}`,
+        penalty,
+      })
+    else if (penalty && !flat[stat])
+      out.push({ stat, value: statLabel(stat), penalty })
   }
   return out
 }
