@@ -18,6 +18,7 @@ import {
   type Step,
   type UpgradePlan,
 } from "@/lib/bis"
+import { StatSheet } from "@/components/stat-sheet"
 import { TreePlanner } from "@/components/tree-planner"
 import { accountBonus } from "@/lib/account"
 import type { BisRequest, BisResponse } from "@/lib/bis.worker"
@@ -435,6 +436,23 @@ function Current({
             <Metric label="Survie" value={result.survival} />
             <Metric label="Soins / s" value={result.healing} />
           </div>
+        )}
+        {result && (
+          <details className="rounded-md border px-3 py-2">
+            <summary className="cursor-pointer text-sm font-medium">
+              Fiche de stats
+            </summary>
+            <p className="mt-2 mb-3 text-xs text-muted-foreground">
+              Comme l'écran d'attributs du jeu : équipement, arbre, compte
+              {team ? ", auras et sorts de l'équipe" : " et sorts actifs"}{" "}
+              compris. Les chances d'esquive et de blocage sont contre un
+              monstre de son niveau.
+            </p>
+            <StatSheet
+              build={{ ...hero, equipment: hero.equipment ?? {} }}
+              stats={result.stats}
+            />
+          </details>
         )}
         <p className="text-xs text-muted-foreground">
           {worn.length

@@ -501,26 +501,45 @@ function damagePerSecond(
   return (basic + dotDps) * more + thorns
 }
 
+/**
+ * What a hero's defences do against a monster of its level: the share of physical damage its Defense takes off, the
+ * cap its resistances stop at, its chances to block (half the hit) and to dodge (all of it).
+ */
+export function defences(build: Build, s: Stats) {
+  const armor = s.defense * levelArmor(build.level)
+  return {
+    physicalCut:
+      armor > 0
+        ? (C.virtualMitigation * armor) / (armor + C.armorK * C.armorConstant)
+        : 0,
+    resistCap: Math.min(
+      C.maxResistWithNodes,
+      C.maxResist + Math.max(0, s.resistMax ?? 0) / bps
+    ),
+    blockChance: ratingChance(s.block, build.level),
+    elemBlockChance: ratingChance(s.elemBlock ?? 0, build.level),
+    dodge: Math.min(C.dodgeCap, ratingChance(s.dodge, build.level)),
+    dodgeCap: C.dodgeCap,
+  }
+}
+
 function survival(build: Build, s: Stats, monster: Monster, dps: number) {
   const c = gameClass(build.classId)
   const weight = c.mitigationWeight
+  const d = defences({ ...build, level: monster.level }, s)
   const armor = s.defense * levelArmor(build.level)
   const physicalCut =
     armor > 0
       ? (C.virtualMitigation * armor) / (armor + C.armorK * C.armorConstant)
       : 0
-  const resistCap = Math.min(
-    C.maxResistWithNodes,
-    C.maxResist + Math.max(0, s.resistMax ?? 0) / bps
-  )
+  const resistCap = d.resistCap
   const resistTaken = (e: Element) => {
     const r = Math.min(resistCap, Math.max(-1, (s[RESIST[e]] ?? 0) / bps))
     return r >= 0 ? 1 - r * weight : 1 - r
   }
-  const block = ratingChance(s.block, monster.level) * C.blockReduction
-  const elemBlock =
-    ratingChance(s.elemBlock ?? 0, monster.level) * C.blockReduction
-  const dodge = Math.min(C.dodgeCap, ratingChance(s.dodge, monster.level))
+  const block = d.blockChance * C.blockReduction
+  const elemBlock = d.elemBlockChance * C.blockReduction
+  const dodge = d.dodge
 
   const raw =
     monster.hit.physical + ELEMENTS.reduce((t, e) => t + monster.hit[e], 0)

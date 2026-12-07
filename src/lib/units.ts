@@ -104,3 +104,74 @@ export function compact(v: number) {
     maximumFractionDigits: 1,
   })
 }
+
+/** The sections and order of the game's attribute screen; any other stat the tree gives goes last. */
+export const STAT_SECTIONS: { title: string; stats: Stat[] }[] = [
+  {
+    title: "Attack",
+    stats: [
+      "attack",
+      "haste",
+      "castSpeed",
+      "cdr",
+      "critChance",
+      "critDamage",
+      "accuracy",
+      "fireDamage",
+      "iceDamage",
+      "lightningDamage",
+      "chaosDamage",
+      "elemDamage",
+      "penetration",
+      "elemPen",
+    ],
+  },
+  {
+    title: "Defence",
+    stats: [
+      "defense",
+      "dodge",
+      "block",
+      "elemBlock",
+      "absorption",
+      "fireResist",
+      "iceResist",
+      "lightningResist",
+      "chaosResist",
+      "resistMax",
+      "thorns",
+      "thornsGrowth",
+    ],
+  },
+  {
+    title: "Health",
+    stats: ["health", "regen", "lifesteal", "healPower", "healReceived"],
+  },
+  {
+    title: "Effects",
+    stats: [
+      "bleed",
+      "poison",
+      "burn",
+      "decay",
+      "curse",
+      "shock",
+      "chill",
+      "weaken",
+      "blind",
+      "expose",
+      "charges",
+    ],
+  },
+  { title: "Other", stats: ["moveSpeed", "goldFind"] },
+]
+
+/** A sheet value alone, as the game shows it beside the stat's name: "87,4 %" or "12 480". */
+export function statValue(stat: Stat, value: number) {
+  const per = PER_PERCENT[stat]
+  if (per) return `${number(value / per, 2)} %`
+  return number(value, Math.abs(value) < 10 ? 1 : 0)
+}
+
+/** Game units per 1% of a percentage stat, or undefined for a plain number. */
+export const perPercent = (stat: Stat): number | undefined => PER_PERCENT[stat]

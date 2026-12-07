@@ -3,70 +3,9 @@ import { useMemo } from "react"
 import { game, type Stat } from "@/lib/game"
 import { treeBonus } from "@/lib/sheet"
 import type { NodeId } from "@/lib/tree"
-import { formatStat, statLabel } from "@/lib/units"
+import { formatStat, STAT_SECTIONS as SECTIONS, statLabel } from "@/lib/units"
 
 const bps = game.combat.bps
-
-/** The sections and order of the game's attribute screen; any other stat the tree gives goes last. */
-const SECTIONS: { title: string; stats: Stat[] }[] = [
-  {
-    title: "Attack",
-    stats: [
-      "attack",
-      "haste",
-      "castSpeed",
-      "cdr",
-      "critChance",
-      "critDamage",
-      "accuracy",
-      "fireDamage",
-      "iceDamage",
-      "lightningDamage",
-      "chaosDamage",
-      "elemDamage",
-      "penetration",
-      "elemPen",
-    ],
-  },
-  {
-    title: "Defence",
-    stats: [
-      "defense",
-      "dodge",
-      "block",
-      "elemBlock",
-      "absorption",
-      "fireResist",
-      "iceResist",
-      "lightningResist",
-      "chaosResist",
-      "resistMax",
-      "thorns",
-      "thornsGrowth",
-    ],
-  },
-  {
-    title: "Health",
-    stats: ["health", "regen", "lifesteal", "healPower", "healReceived"],
-  },
-  {
-    title: "Effects",
-    stats: [
-      "bleed",
-      "poison",
-      "burn",
-      "decay",
-      "curse",
-      "shock",
-      "chill",
-      "weaken",
-      "blind",
-      "expose",
-      "charges",
-    ],
-  },
-  { title: "Other", stats: ["moveSpeed", "goldFind"] },
-]
 
 const percent = (x: number) =>
   `${x < 0 ? "−" : "+"}${Math.abs(Math.round(x * 1000) / 10).toLocaleString("fr-FR")}%`
