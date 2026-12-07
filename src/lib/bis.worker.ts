@@ -37,12 +37,14 @@ const bare = ({
   treeNodes,
   account,
   resistPenalty,
+  singleTarget,
 }: HeroState) => ({
   classId,
   level,
   treeNodes,
   account,
   resistPenalty,
+  singleTarget,
 })
 
 /** A hero as it fights for the tree search: what it wears and casts, from the save; without one, the recommended

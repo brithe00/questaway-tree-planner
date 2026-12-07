@@ -152,3 +152,12 @@ test("with roles, a party scores its damage heroes, the life of its survival one
     ])
   ).toBe(200)
 })
+
+test("against a boss, an area skill hits it alone", () => {
+  const build = { classId: "mage", level: 100, treeNodes: [], equipment: {} }
+  const skills = { ranks: { mg_34: 10 }, bar: ["mg_34"] }
+  const horde = fight(build, skills).dps
+  const boss = fight({ ...build, singleTarget: true }, skills).dps
+  expect(boss).toBeLessThan(horde)
+  expect(boss).toBeGreaterThan(0)
+})

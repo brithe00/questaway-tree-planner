@@ -13,6 +13,8 @@ export type Build = {
   account?: AccountBonus
   /** Resistance lost to every element in some game modes, in basis points: the Abyss takes 6000 (60%). */
   resistPenalty?: number
+  /** A fight against one monster, a boss: area skills reach no other. */
+  singleTarget?: boolean
 }
 
 type Conversion = { alvo: Stat; fracao: number; doFisico?: boolean }

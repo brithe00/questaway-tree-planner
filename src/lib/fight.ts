@@ -273,7 +273,11 @@ function castsOf(
       )
     }
     // An area hit or damage over time deals its damage again to the other monsters of the horde it reaches.
-    if ((skill.form.verb === "golpe" || isDot) && A.areaStats.includes(stat))
+    if (
+      !build.singleTarget &&
+      (skill.form.verb === "golpe" || isDot) &&
+      A.areaStats.includes(stat)
+    )
       add = Math.round(add * (1 + areaExtra(skill)))
     if (stat === "regen" && !skill.selfHeal) healing += add * healDone
     casts.push({ stat, value: add, relative: false, party })

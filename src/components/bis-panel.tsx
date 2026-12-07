@@ -178,15 +178,19 @@ export function BisPanel({
 }) {
   // The game mode's resistance penalty, as the game's Abyss takes 60% off every resistance.
   const [penalty, setPenalty] = useState(0)
+  // Against a boss, one monster: area skills reach no other.
+  const [boss, setBoss] = useState(false)
   // The account's bonus and the mode's penalty go on every hero, as in the game.
   const { hero, party } = useMemo(() => {
     const bonus = account
       ? accountBonus(account, Math.max(1, profileParty.length))
       : undefined
-    if (!bonus && !penalty) return { hero: profileHero, party: profileParty }
+    if (!bonus && !penalty && !boss)
+      return { hero: profileHero, party: profileParty }
     const extra = {
       ...(bonus ? { account: bonus } : {}),
       ...(penalty ? { resistPenalty: penalty } : {}),
+      ...(boss ? { singleTarget: true } : {}),
     }
     const party = profileParty.map((h) => ({ ...h, ...extra }))
     const index = profileParty.indexOf(profileHero)
@@ -194,7 +198,7 @@ export function BisPanel({
       hero: index >= 0 ? party[index] : { ...profileHero, ...extra },
       party,
     }
-  }, [account, penalty, profileHero, profileParty])
+  }, [account, penalty, boss, profileHero, profileParty])
   const [settings, setSettings] = useState(() =>
     defaultSettings(
       hero,
@@ -229,6 +233,7 @@ export function BisPanel({
     team,
     account,
     penalty,
+    boss,
   ])
   // In a party each hero has a role, chosen by the player or from its class; the party is scored on them.
   const roles = team?.map((h, i) => profileParty[i]?.role ?? defaultRole(h))
@@ -278,23 +283,39 @@ export function BisPanel({
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <Field label="Mode de jeu">
-        <Select
-          value={String(penalty)}
-          onValueChange={(v) => setPenalty(Number(v))}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {MODES.map((m) => (
-              <SelectItem key={m.penalty} value={String(m.penalty)}>
-                {m.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Mode de jeu">
+          <Select
+            value={String(penalty)}
+            onValueChange={(v) => setPenalty(Number(v))}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {MODES.map((m) => (
+                <SelectItem key={m.penalty} value={String(m.penalty)}>
+                  {m.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field label="Contre">
+          <Select
+            value={boss ? "boss" : "horde"}
+            onValueChange={(v) => setBoss(v === "boss")}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="horde">Horde (5,5 monstres)</SelectItem>
+              <SelectItem value="boss">Boss (une seule cible)</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
+      </div>
       <Current hero={hero} team={team} inventory={inventory} gems={gems} />
       <section className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
@@ -460,7 +481,11 @@ export function BisPanel({
         <Plan plan={state.result.plan} heroes={team ?? [hero]} />
       )}
       {state.status === "done" && (
-        <Result result={state.result.bis} titled={!!state.result.plan} />
+        <Result
+          result={state.result.bis}
+          titled={!!state.result.plan}
+          boss={boss}
+        />
       )}
     </div>
   )
@@ -795,9 +820,11 @@ function Plan({ plan, heroes }: { plan: UpgradePlan; heroes: Hero[] }) {
 function Result({
   result,
   titled = false,
+  boss = false,
 }: {
   result: BisResult
   titled?: boolean
+  boss?: boolean
 }) {
   const { result: r, bare, skills } = result
   const learned = Object.entries(skills.ranks)
@@ -821,10 +848,11 @@ function Result({
         <Metric label="Soins / s" value={r.healing} from={bare.healing} />
       </section>
       <p className="text-xs text-muted-foreground">
-        Contre une horde de monstres normaux de son niveau (5,5 en moyenne,
-        comme le wiki) : les sorts de zone touchent plusieurs monstres, les
-        autres un seul. Sorts en moyenne sur le combat. Entre parenthèses : le
-        même héros sans équipement ni sorts.
+        {boss
+          ? "Contre un boss, une seule cible : les sorts de zone ne touchent que lui. Ses stats sont celles d'un monstre normal de son niveau, le wiki ne donnant pas celles des boss."
+          : "Contre une horde de monstres normaux de son niveau (5,5 en moyenne, comme le wiki) : les sorts de zone touchent plusieurs monstres, les autres un seul."}{" "}
+        Sorts en moyenne sur le combat. Entre parenthèses : le même héros sans
+        équipement ni sorts.
       </p>
 
       <Separator />
