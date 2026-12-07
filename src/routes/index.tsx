@@ -109,8 +109,11 @@ function TreePage() {
       }}
     >
       <header className="flex items-center gap-2 border-b px-3 py-2 sm:px-4">
-        <h1 className="shrink-0 font-heading font-medium">
-          QuestAway<span className="hidden xl:inline"> · Passive tree</span>
+        <h1 className="flex shrink-0 items-center gap-2 font-heading font-medium">
+          <img src="/favicon.svg" alt="" className="size-7" />
+          <span>
+            <span className="hidden xl:inline">QuestAway </span>Tree Planner
+          </span>
         </h1>
         <ProfileBar
           library={library}
@@ -200,8 +203,17 @@ function TreePage() {
               />
             </ScrollArea>
           ) : (
-            <EmptyState onNew={newProfile} />
+            <ScrollArea className="min-h-0 flex-1">
+              <EmptyState onNew={newProfile} />
+            </ScrollArea>
           )}
+          <footer className="border-t px-4 py-2 text-xs text-muted-foreground">
+            Outil de fan non officiel, sans lien avec ART X GAMES. Données de l'arbre :{" "}
+            <a href="https://questaway.wiki/passive-tree" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              questaway.wiki
+            </a>
+            .
+          </footer>
         </aside>
       </div>
     </div>

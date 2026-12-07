@@ -1,5 +1,5 @@
 {
-  "name": "questaway",
+  "name": "questaway-tree-planner",
   "private": true,
   "version": "0.0.1",
   "type": "module",
@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "fetch-tree": "node scripts/fetch-tree.mjs",
     "test": "vitest run",
-    "e2e": "node e2e/flow.mjs"
+    "e2e": "node e2e/flow.mjs",
+    "assets": "node scripts/make-assets.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

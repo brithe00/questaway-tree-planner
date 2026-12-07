@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="50%" r="60%">
+      <stop offset="0" stop-color="#2a1f4a"/>
+      <stop offset="1" stop-color="#07060c"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#sky)"/>
+  <g stroke-width="2.6" stroke-linecap="round" fill="none">
+    <path d="M32 32 L32 13" stroke="#39e05a"/>
+    <path d="M32 32 L49 42" stroke="#ff3b47"/>
+    <path d="M32 32 L15 42" stroke="#3b8dff"/>
+    <path d="M32 13 L45 18" stroke="#39e05a" stroke-opacity=".55"/>
+    <path d="M49 42 L50 53" stroke="#ff3b47" stroke-opacity=".55"/>
+    <path d="M15 42 L12 27" stroke="#3b8dff" stroke-opacity=".55"/>
+  </g>
+  <circle cx="32" cy="32" r="5.5" fill="#020203" stroke="#ffb257" stroke-width="2.4"/>
+  <circle cx="32" cy="13" r="4.5" fill="#39e05a"/>
+  <circle cx="49" cy="42" r="4.5" fill="#ff3b47"/>
+  <circle cx="15" cy="42" r="4.5" fill="#3b8dff"/>
+  <circle cx="45" cy="18" r="2.8" fill="#2f7d43"/>
+  <circle cx="50" cy="53" r="2.8" fill="#7d2f36"/>
+  <circle cx="12" cy="27" r="2.8" fill="#2f4d7d"/>
+</svg>
