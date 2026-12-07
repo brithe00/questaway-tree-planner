@@ -1,21 +1,12 @@
-# React + TypeScript + Vite + shadcn/ui
+# QuestAway passive tree viewer
 
-This is a template for a new Vite project with React, TypeScript, and shadcn/ui.
+Shows the QuestAway passive tree and what an imported save has allocated on it.
 
-## Adding components
-
-To add components to your app, run the following command:
-
-```bash
-npx shadcn@latest add button
+```sh
+npm install
+npm run dev
+npm run fetch-tree   # refresh src/data/passive-tree.json from questaway.wiki after a game update
 ```
 
-This will place the ui components in the `src/components` directory.
-
-## Using components
-
-To use the components in your app, import them as follows:
-
-```tsx
-import { Button } from "@/components/ui/button"
-```
+Import the game's `save.json` (`%APPDATA%\com.artxgames.questaway`), or any JSON shaped as
+`{ heroes: [...] }`, `{ treeNodes: [...] }` or a bare array of node ids. `fixtures/sample-save.json` is a test save.
