@@ -410,8 +410,8 @@ export function canWear(hero: Hero, slot: Slot, item: Item) {
 export type Change =
   /** Wear an item from the bag or the stash. */
   | { kind: "equip"; slot: Slot; item: Item; replaces: Item | null }
-  /** Put a gem from the stock into an empty socket. */
-  | { kind: "gem"; slot: Slot; socket: number; gem: string }
+  /** Put gems from the stock into the empty sockets of a worn item. */
+  | { kind: "gem"; slot: Slot; gems: string[] }
   /** Spend the skill points and set the bar this way. */
   | { kind: "skills"; skills: Skills }
   /** An item to look for: the recommended one for this slot. */
@@ -438,7 +438,9 @@ export type HeroState = Hero & {
   account?: AccountBonus
 }
 
-const MAX_STEPS = 12
+const MAX_STEPS = 15
+/** An item or gem step must gain at least this much (0.1%): below it, it would only fill the list. */
+const MIN_GAIN = 1e-3
 
 /**
  * Upgrades for one hero or a whole party, from what the player owns: bag and stash items, loose gems, skill points.
@@ -520,7 +522,7 @@ export function planUpgrades(
     let best: { hero: number; change: Change; score: number } | null = null
     const consider = (hero: number, change: Change, eq: Equipment) => {
       const s = evaluate(withOne(equipment, hero, eq), skills)
-      if (s > current * (1 + 1e-4) && (!best || s > best.score))
+      if (s > current * (1 + MIN_GAIN) && (!best || s > best.score))
         best = { hero, change, score: s }
     }
     heroes.forEach((hero, i) => {
@@ -546,7 +548,7 @@ export function planUpgrades(
         for (const gem of stock)
           consider(
             i,
-            { kind: "gem", slot, socket, gem },
+            { kind: "gem", slot, gems: [gem] },
             {
               ...equipment[i],
               [slot]: {
@@ -558,29 +560,45 @@ export function planUpgrades(
       }
     })
     if (!best) break
-    const {
-      hero: i,
-      change,
-      score: s,
-    } = best as {
-      hero: number
-      change: Change
-      score: number
-    }
+    const { hero: i, change } = best as { hero: number; change: Change }
+    // A gem step goes on filling its item, which raises the score.
+    let s = (best as { score: number }).score
     if (change.kind === "equip") {
       bag = bag.filter((x) => x !== change.item)
       if (change.replaces) bag.push(change.replaces)
       equipment[i] = { ...equipment[i], [change.slot]: change.item }
     } else if (change.kind === "gem") {
-      const item = equipment[i][change.slot]!
-      gems[change.gem] -= 1
-      equipment[i] = {
-        ...equipment[i],
-        [change.slot]: {
-          ...item,
-          gems: item.gems.map((x, k) => (k === change.socket ? change.gem : x)),
-        },
+      // Fill the rest of that item's sockets now, the best gem each time, so the item reads as one step.
+      const socket = (eq: Equipment, gem: string): Equipment => {
+        const item = eq[change.slot]!
+        const k = item.gems.indexOf(null)
+        return {
+          ...eq,
+          [change.slot]: {
+            ...item,
+            gems: item.gems.map((x, n) => (n === k ? gem : x)),
+          },
+        }
       }
+      let eq = socket(equipment[i], change.gems[0])
+      gems[change.gems[0]] -= 1
+      let filled = s
+      while (eq[change.slot]!.gems.includes(null)) {
+        let next: { gem: string; eq: Equipment; score: number } | null = null
+        for (const gem of bestGems()) {
+          const tried = socket(eq, gem)
+          const t = evaluate(withOne(equipment, i, tried), skills)
+          if (t > filled * (1 + 1e-4) && (!next || t > next.score))
+            next = { gem, eq: tried, score: t }
+        }
+        if (!next) break
+        eq = next.eq
+        filled = next.score
+        gems[next.gem] -= 1
+        change.gems.push(next.gem)
+      }
+      equipment[i] = eq
+      s = filled
     }
     push(i, change, s)
   }

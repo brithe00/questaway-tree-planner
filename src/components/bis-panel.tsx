@@ -39,6 +39,7 @@ import {
   skillById,
   skillLine,
   skillName,
+  type Slot,
 } from "@/lib/game"
 import {
   affixLines,
@@ -102,7 +103,7 @@ function targetRarity(hero: Hero) {
 const defaultGoal = (hero: Hero, team: boolean): Goal =>
   !team && gameClass(hero.classId).role === "warden" ? "healing" : "damage"
 
-/** The best gem or scroll tier the team already uses: the recommendations should not fall below it. */
+/** The best scroll tier the team already uses: the recommendations should not fall below it. */
 function usedTier(heroes: Hero[], tierOf: (item: Item) => number[]) {
   const tiers = heroes.flatMap((h) =>
     SLOTS.flatMap((slot) => {
@@ -121,12 +122,8 @@ const defaultSettings = (
   goal: defaultGoal(hero, team),
   rarity: targetRarity(hero),
   enhancement: 0,
-  gemTier: usedTier(heroes, (i) =>
-    i.gems.flatMap((g) => {
-      const gem = g ? gemById.get(g) : undefined
-      return gem ? [gem.tier] : []
-    })
-  ),
+  // Gems stay at T3: higher ones are hard to come by, and the owned gems are planned apart.
+  gemTier: 3,
   enchantTier: usedTier(heroes, (i) => (i.enchant ? [i.enchant.tier] : [])),
   barSlots: 3,
 })
@@ -507,8 +504,33 @@ function reworkText(item: Item, worn: Item) {
 const sameKind = (a: Item, b: Item) =>
   a.base === b.base && a.rarity === b.rarity && a.itemLevel === b.itemLevel
 
+/** What sets an item apart from another of the same base, rarity and level. */
+const itemDetails = (item: Item, slot: Slot) =>
+  [
+    item.enchant
+      ? `enchantement ${statLabel(item.enchant.stat)} T${item.enchant.tier}`
+      : "sans enchantement",
+    item.gems.some(Boolean) ? `gemmes ${gemList(item.gems)}` : "sans gemme",
+    item.infusion
+      ? `infusion ${ELEMENT_LABEL[item.infusion.element]} T${item.infusion.tier}`
+      : slot === "weapon"
+        ? "sans infusion"
+        : null,
+  ]
+    .filter(Boolean)
+    .join(", ")
+
 function stepText(step: Step): ReactNode {
   const c = step.change
+  if (c.kind === "equip" && c.replaces && sameKind(c.item, c.replaces))
+    return (
+      <>
+        {SLOT_LABEL[c.slot]} : mettre le{" "}
+        <span className="font-medium">{itemLabel(c.item)}</span> de l'inventaire
+        ({itemDetails(c.item, c.slot)}) à la place de celui porté (
+        {itemDetails(c.replaces, c.slot)})
+      </>
+    )
   if (c.kind === "target" && c.replaces && sameKind(c.item, c.replaces))
     return (
       <>
@@ -528,18 +550,13 @@ function stepText(step: Step): ReactNode {
           {c.kind === "equip" ? ", depuis l'inventaire" : ""}
         </>
       )
-    case "gem": {
-      const gem = gemById.get(c.gem)!
+    case "gem":
       return (
         <>
-          Sertir{" "}
-          <span className="font-medium">
-            {gemName(gem.base)} T{gem.tier}
-          </span>{" "}
-          dans {SLOT_LABEL[c.slot]?.toLowerCase()}
+          Sertir <span className="font-medium">{gemList(c.gems)}</span> dans{" "}
+          {SLOT_LABEL[c.slot]?.toLowerCase()}
         </>
       )
-    }
     case "skills":
       return (
         <>
