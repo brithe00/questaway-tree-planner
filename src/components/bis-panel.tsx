@@ -18,6 +18,7 @@ import {
   type Step,
   type UpgradePlan,
 } from "@/lib/bis"
+import { TreePlanner } from "@/components/tree-planner"
 import { accountBonus } from "@/lib/account"
 import type { BisRequest, BisResponse } from "@/lib/bis.worker"
 import { className } from "@/lib/classes"
@@ -136,6 +137,7 @@ export function BisPanel({
   inventory,
   gems,
   account,
+  onUpdateHero,
 }: {
   hero: Hero
   /** The heroes of the profile that fight together, the bench left out. */
@@ -144,6 +146,8 @@ export function BisPanel({
   gems?: Record<string, number>
   /** Runes, pets and the rest of the account, which strengthen every hero. */
   account?: Account
+  /** Changes the hero of the profile: the tree search applies its tree with this. */
+  onUpdateHero?: (patch: Partial<Hero>) => void
 }) {
   // The account's bonus goes on every hero, as in the game.
   const { hero, party } = useMemo(() => {
@@ -351,6 +355,15 @@ export function BisPanel({
           </p>
         )}
       </section>
+
+      <Separator />
+      <TreePlanner
+        hero={hero}
+        team={team}
+        teamIndex={teamIndex}
+        settings={settings}
+        onUpdateHero={onUpdateHero}
+      />
 
       {state.status === "done" && state.result.plan && (
         <Plan plan={state.result.plan} heroes={team ?? [hero]} />

@@ -1,4 +1,4 @@
-import { Eraser, Plus, X } from "lucide-react"
+import { Eraser, Plus, Undo2, X } from "lucide-react"
 import { lazy, Suspense, useMemo, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
@@ -96,8 +96,23 @@ export function HeroPanel(props: Props) {
             {owned.size} / {hero.level} points
           </Badge>
           <Badge variant="outline">{points >= 0 ? `${points} restant${points > 1 ? "s" : ""}` : `${-points} en trop`}</Badge>
+          {hero.treeBackup && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto"
+              onClick={() => onUpdateHero({ treeNodes: hero.treeBackup, treeBackup: undefined })}
+            >
+              <Undo2 /> Arbre d'avant
+            </Button>
+          )}
           {owned.size > 0 && (
-            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onUpdateHero({ treeNodes: [] })}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={hero.treeBackup ? undefined : "ml-auto"}
+              onClick={() => onUpdateHero({ treeNodes: [], treeBackup: hero.treeNodes })}
+            >
               <Eraser /> Vider l'arbre
             </Button>
           )}

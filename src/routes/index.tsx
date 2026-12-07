@@ -264,6 +264,7 @@ function TreePage() {
                       inventory={profile?.inventory}
                       gems={profile?.gems}
                       account={profile?.account}
+                      onUpdateHero={updateHero}
                     />
                   </Suspense>
                 </ScrollArea>

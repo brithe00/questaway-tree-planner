@@ -13,6 +13,8 @@ export type Hero = {
   skills?: Skills
   /** A hero on the bench, out of the fighting party. */
   bench?: boolean
+  /** The tree the hero had before an optimised one was applied, to go back to it. */
+  treeBackup?: NodeId[]
 }
 
 export type ParsedSave = {

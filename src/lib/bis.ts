@@ -34,6 +34,7 @@ import {
 } from "@/lib/gear"
 import type { Build } from "@/lib/sheet"
 import type { NodeId } from "@/lib/tree"
+import { searchTree, type TreeSearch } from "@/lib/tree-search"
 
 export type BisSettings = {
   goal: Goal
@@ -634,4 +635,39 @@ export function planUpgrades(
     after: results(equipment, skills),
     targets,
   }
+}
+
+/**
+ * The hero's passive tree for the goal, its gear and skills kept as they are. In a party it is scored with its
+ * teammates, so what it gives them through auras and party skills counts too.
+ */
+export function planTree(
+  heroes: (HeroState & { skills: Skills })[],
+  index: number,
+  settings: BisSettings,
+  limitMs?: number
+): TreeSearch {
+  const build = (h: HeroState) => ({ ...h, equipment: h.equipment ?? {} })
+  const preps = heroes.map((h) => prepare(build(h)))
+  const skills = heroes.map((h) => h.skills)
+  const levels = heroes.map((h) => h.level)
+  const hero = heroes[index]
+  return searchTree(
+    hero.treeNodes,
+    hero.level,
+    (nodes) => {
+      const prep = prepare({ ...build(hero), treeNodes: nodes })
+      if (heroes.length === 1)
+        return score(fightPrepared(prep, skills[0]), settings.goal, hero.level)
+      return teamScore(
+        teamFight(
+          preps.map((p, i) => (i === index ? prep : p)),
+          skills
+        ),
+        settings.goal,
+        levels
+      )
+    },
+    limitMs
+  )
 }
