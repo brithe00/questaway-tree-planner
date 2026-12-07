@@ -162,6 +162,31 @@ function uptime(skill: Skill, cdr: number) {
   )
 }
 
+/** The Cooldown stat at which a timed effect never drops: its cooldown no longer than its duration. Null when
+ * even the most reduction leaves a gap. */
+function fullUptimeCdr(skill: Skill) {
+  const f = skill.form
+  if (uptime(skill, 0) >= 1) return 0
+  const needed = 1 - f.durationS / f.cooldownS
+  if (needed >= C.maxCdr) return null
+  return Math.ceil(-C.maxCdr * Math.log(1 - needed / C.maxCdr) * C.rhythmScale)
+}
+
+/** A curse on the monster that raises the damage it takes from the whole party. */
+export type Debuff = {
+  skill: string
+  stat: Stat
+  /** Its share of the damage amplifier while it is on, in basis points. */
+  value: number
+  /** Share of the fight it is on. */
+  uptime: number
+  /** The caster's Cooldown stat that keeps it always on, if any does. */
+  fullAt: number | null
+}
+
+/** Debuffs raising the damage a monster takes, as opposed to Fury, which is the hero's own. */
+const MONSTER_AMPLIFIERS: Stat[] = ["shock", "curse", "expose"]
+
 /** Extra monsters an area skill reaches in an average horde, as the wiki's Party Builder counts them: the targets of
  * its shape for the horde size, capped by class, minus the first. */
 export function areaExtra(skill: Skill) {
@@ -197,8 +222,9 @@ function castsOf(
   sheet: Stats,
   damage: Damage,
   treeFree: Damage | null
-): { casts: Cast[]; healing: number } {
+): { casts: Cast[]; healing: number; debuffs: Debuff[] } {
   const casts: Cast[] = []
+  const debuffs: Debuff[] = []
   let healing = 0
   const healDone = 1 + Math.max(-bps, sheet.healPower ?? 0) / bps
   const tree = treeBonus(build.treeNodes, build.classId, build.level)
@@ -219,6 +245,18 @@ function castsOf(
       uptime(skill, sheet.cdr)
     const stat = skill.effect.stat
     const value = skill.effect.base + skill.effect.perLevel * Math.max(1, rank)
+    if (
+      skill.relative &&
+      skill.sharedDebuff &&
+      MONSTER_AMPLIFIERS.includes(stat)
+    )
+      debuffs.push({
+        skill: id,
+        stat,
+        value: value * skillPower(id, skills.ranks),
+        uptime: uptime(skill, sheet.cdr),
+        fullAt: fullUptimeCdr(skill),
+      })
     if (skill.relative) {
       casts.push({ stat, value: value * power, relative: true, party })
       if (stat === "regen" && !skill.selfHeal)
@@ -282,7 +320,7 @@ function castsOf(
     if (stat === "regen" && !skill.selfHeal) healing += add * healDone
     casts.push({ stat, value: add, relative: false, party })
   }
-  return { casts, healing }
+  return { casts, healing, debuffs }
 }
 
 /** A receiver's sheet with casts on it: flat amounts added, relative shares of its own stats, the strongest armor
@@ -443,6 +481,10 @@ export type FightResult = {
   survival: number
   /** Health the bar's heals and healing auras give the party each second. */
   healing: number
+  /** The hero's curses on the monster, for the whole party. */
+  debuffs: Debuff[]
+  /** What they add to the damage amplifier over a fight, uptime counted, in basis points. */
+  debuff: number
   /** Guardians hold the front line and take the hits. */
   front: boolean
 }
@@ -608,7 +650,12 @@ function monsterAt(level: number, element: Element | null) {
   return m
 }
 
-function resolve(prep: Prepared, casts: Cast[], healing: number): FightResult {
+function resolve(
+  prep: Prepared,
+  casts: Cast[],
+  healing: number,
+  debuffs: Debuff[]
+): FightResult {
   const { build } = prep
   const stats = prep.convert(applyCasts(prep.sheet, prep.damage, casts))
   const front = gameClass(build.classId).role === "guardian"
@@ -620,6 +667,8 @@ function resolve(prep: Prepared, casts: Cast[], healing: number): FightResult {
     dps,
     survival: Math.sqrt(ehp(null) * geomean(ELEMENTS.map(ehp))),
     healing,
+    debuffs,
+    debuff: debuffs.reduce((t, d) => t + d.value * d.uptime, 0),
     front,
   }
 }
@@ -629,8 +678,8 @@ const castsFor = (prep: Prepared, skills: Skills) =>
 
 /** One hero alone: its party skills reach only itself. */
 export function fightPrepared(prep: Prepared, skills: Skills): FightResult {
-  const { casts, healing } = castsFor(prep, skills)
-  return resolve(prep, casts, healing)
+  const { casts, healing, debuffs } = castsFor(prep, skills)
+  return resolve(prep, casts, healing, debuffs)
 }
 
 /**
@@ -648,7 +697,8 @@ export function teamFight(preps: Prepared[], skills: Skills[]): FightResult[] {
           j === i ? [] : o.casts.filter((c) => c.party)
         ),
       ],
-      all[i].healing
+      all[i].healing,
+      all[i].debuffs
     )
   )
 }
@@ -656,7 +706,7 @@ export function teamFight(preps: Prepared[], skills: Skills[]): FightResult[] {
 export const fight = (build: Build, skills: Skills) =>
   fightPrepared(prepare(build), skills)
 
-export type Goal = "power" | "damage" | "survival" | "healing"
+export type Goal = "power" | "damage" | "survival" | "healing" | "debuff"
 
 /** The life a hero brings to its power: all of its survival on the front line; behind it, a fixed reference plus
  * half its survival, since monsters go for the guardians first. */
@@ -670,17 +720,19 @@ export function score(r: FightResult, goal: Goal, level: number): number {
   if (goal === "survival") return r.survival
   // Healing first, the hero's own power only to tell equal heals apart.
   if (goal === "healing") return r.healing + 1e-6 * score(r, "power", level)
+  // The curses on the monster first, the hero's own power only to tell equal curses apart.
+  if (goal === "debuff") return r.debuff + 1e-9 * score(r, "power", level)
   return Math.sqrt(Math.max(0, r.dps) * lifeOf(r, level))
 }
 
-/** What a hero is for in its party: dealing the damage, holding the line, or raising the others. */
-export type Role = "damage" | "survival" | "support"
+/** What a hero is for in its party: dealing the damage, holding the line, both, or cursing the monster. */
+export type Role = "damage" | "survival" | "mixed" | "debuff"
 
 /**
- * A party's score. With roles: the damage of its damage heroes (all of them if none has that role), times the life
- * of its survival heroes as √(damage × life); a support hero counts only through what it gives the others. Without
- * roles: its total damage, its heroes' average life, or both as √(damage × life). Healing counts through the life it
- * gives the others, so the healing goal scores like power.
+ * A party's score: the damage of its damage and mixed heroes (all heroes if none), times the life of its survival
+ * and mixed heroes as √(damage × life). A debuff hero counts through the damage its curses add to the others, its own
+ * damage and life left out. Without roles every hero counts by the goal: total damage, average life, or both.
+ * Healing counts through the life it gives the others, so the healing goal scores like power.
  */
 export function teamScore(
   results: FightResult[],
@@ -689,14 +741,15 @@ export function teamScore(
   roles?: Role[]
 ): number {
   if (roles?.length === results.length) {
-    const carries = results.filter((_, i) => roles[i] === "damage")
+    const has = (i: number, ...rs: Role[]) => rs.includes(roles[i])
+    const carries = results.filter((_, i) => has(i, "damage", "mixed"))
     const dps = (carries.length ? carries : results).reduce(
       (t, r) => t + Math.max(0, r.dps),
       0
     )
     const tanks = results
       .map((r, i) => ({ r, i }))
-      .filter(({ i }) => roles[i] === "survival")
+      .filter(({ i }) => has(i, "survival", "mixed"))
     if (!tanks.length) return dps
     const life =
       tanks.reduce((t, { r, i }) => t + lifeOf(r, levels[i]), 0) / tanks.length

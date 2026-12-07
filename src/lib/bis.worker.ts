@@ -55,11 +55,12 @@ function geared(hero: HeroState, settings: BisSettings) {
   return { ...hero, equipment: bis.equipment, skills: bis.skills }
 }
 
-/** A role as a goal for a hero planned alone: a support's own power is the best guess without its party. */
+/** A role as a goal for a hero planned alone. */
 const ROLE_GOAL: Record<Role, Goal> = {
   damage: "damage",
   survival: "survival",
-  support: "power",
+  mixed: "power",
+  debuff: "debuff",
 }
 const alone = (settings: BisSettings, i: number): BisSettings => {
   const role = settings.roles?.[i]

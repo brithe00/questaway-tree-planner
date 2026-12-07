@@ -131,16 +131,16 @@ test("an area skill reaches more of a 5.5-monster horde, up to its class cap", (
   expect(areaExtra(skillById.get("mg_31")!)).toBe(0)
 })
 
-test("with roles, a party scores its damage heroes, the life of its survival ones, and never a support's own", () => {
+test("with roles, a party scores its damage and mixed heroes' damage, their life, and never a debuff hero's own", () => {
   const r = (dps: number, survival: number) =>
     ({ dps, survival, healing: 0, front: true, stats: {} }) as FightResult
   const levels = [100, 100, 100]
-  // The support's own damage does not count.
+  // The debuff hero's own damage does not count.
   expect(
     teamScore([r(100, 1), r(50, 1), r(999, 1)], "damage", levels, [
       "damage",
       "damage",
-      "support",
+      "debuff",
     ])
   ).toBe(150)
   // A survival hero's life counts with the damage, as √(damage × life).
@@ -148,9 +148,28 @@ test("with roles, a party scores its damage heroes, the life of its survival one
     teamScore([r(100, 1), r(0, 400), r(999, 1)], "damage", levels, [
       "damage",
       "survival",
-      "support",
+      "debuff",
     ])
   ).toBe(200)
+  // A mixed hero counts both: damage 100 + 125, life 400.
+  expect(
+    teamScore(
+      [r(100, 400), r(125, 1)],
+      "damage",
+      [100, 100],
+      ["mixed", "damage"]
+    )
+  ).toBe(300)
+})
+
+test("a curse on the monster counts its share of the fight and the Cooldown that keeps it on", () => {
+  const witch = { classId: "wizard", level: 100, treeNodes: [], equipment: {} }
+  // Overwhelming Curse at rank 10: 837 + 239 × 10, on 8 s out of 16 without Cooldown.
+  const r = fight(witch, { ranks: { wz_15: 10 }, bar: ["wz_15"] })
+  expect(r.debuffs).toEqual([
+    { skill: "wz_15", stat: "curse", value: 3227, uptime: 0.5, fullAt: 15694 },
+  ])
+  expect(r.debuff).toBe(1613.5)
 })
 
 test("against a boss, an area skill hits it alone", () => {

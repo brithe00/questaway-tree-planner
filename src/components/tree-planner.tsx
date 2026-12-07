@@ -14,6 +14,7 @@ const GOAL_TEXT: Record<Goal, string> = {
   power: "la puissance (dégâts × survie)",
   survival: "la survie",
   healing: "les soins",
+  debuff: "le debuff (Curse, Expose) sur le monstre",
 }
 
 /** What a search aimed at: its goal, or a party's roles. */
@@ -194,7 +195,9 @@ export function TreePlanner({
                       ? "de survie"
                       : done.goal === "healing" && !team
                         ? "de soins"
-                        : "de puissance"}
+                        : done.goal === "debuff" && !team
+                          ? "de debuff"
+                          : "de puissance"}
                 {team && !settings.roles ? " pour l'équipe" : ""}, en changeant{" "}
                 {added.length} point{added.length > 1 ? "s" : ""}.
               </p>

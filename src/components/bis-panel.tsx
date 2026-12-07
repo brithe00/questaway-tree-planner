@@ -55,7 +55,7 @@ import {
   type Item,
 } from "@/lib/gear"
 import type { Account, Hero } from "@/lib/save"
-import { compact, formatStat, statLabel } from "@/lib/units"
+import { compact, formatStat, statLabel, statValue } from "@/lib/units"
 
 const SLOT_LABEL: Record<string, string> = {
   weapon: "Arme",
@@ -85,6 +85,7 @@ const GOALS: { id: Goal; label: string }[] = [
   { id: "power", label: "Puissance (dégâts × survie)" },
   { id: "survival", label: "Survie" },
   { id: "healing", label: "Soins au groupe" },
+  { id: "debuff", label: "Debuff (Curse, Expose sur le monstre)" },
 ]
 
 const rarityLabel = (id: string) => id.charAt(0).toUpperCase() + id.slice(1)
@@ -107,21 +108,25 @@ function targetRarity(hero: Hero) {
   return RARITIES.find((r) => r.tier >= tier)?.id ?? "mythic"
 }
 
-/** A hero's role in its party until the player picks one: healers raise the others, guardians hold the line. */
-const defaultRole = (hero: Hero): Role => {
-  const role = gameClass(hero.classId).role
-  return role === "warden"
-    ? "support"
-    : role === "guardian"
-      ? "survival"
-      : "damage"
-}
-
 const ROLES: { id: Role; label: string }[] = [
   { id: "damage", label: "DPS" },
   { id: "survival", label: "Survie" },
-  { id: "support", label: "Buffer" },
+  { id: "mixed", label: "Mixte (DPS + survie)" },
+  { id: "debuff", label: "Debuff (Curse, Expose)" },
 ]
+
+/** The role the player picked, or one from the class: the Witch curses, guardians hold the line, healers do both. */
+const roleOf = (hero: Hero): Role => {
+  const picked = ROLES.find((r) => r.id === hero.role)
+  if (picked) return picked.id
+  if (hero.classId === "wizard") return "debuff"
+  const role = gameClass(hero.classId).role
+  return role === "guardian"
+    ? "survival"
+    : role === "warden"
+      ? "mixed"
+      : "damage"
+}
 
 /** Damage first: the survival side is not yet checked against the game, and weighing it in costs a lot of damage. A
  * healer alone aims at healing; a party has no healing goal, its healing counts through the life it gives. */
@@ -236,7 +241,7 @@ export function BisPanel({
     boss,
   ])
   // In a party each hero has a role, chosen by the player or from its class; the party is scored on them.
-  const roles = team?.map((h, i) => profileParty[i]?.role ?? defaultRole(h))
+  const roles = team?.map((h, i) => roleOf(profileParty[i] ?? h))
   const effective = roles ? { ...settings, roles } : settings
   const settingsKey = JSON.stringify(effective)
   const [seenClass, setSeenClass] = useState(hero.classId)
@@ -355,11 +360,11 @@ export function BisPanel({
             </div>
             <p className="text-xs text-muted-foreground">
               DPS : ses dégâts comptent. Survie : sa survie compte, à part égale
-              avec les dégâts des DPS. Buffer : ses dégâts et sa survie ne
-              comptent pas, seulement ce qu'il apporte aux autres (auras, sorts
-              de groupe, malédictions sur le monstre). Son équipement, ses
-              gemmes, ses sorts et son arbre vont donc là où ils renforcent les
-              DPS et les Survie.
+              avec les dégâts. Mixte : les deux. Debuff : le plus de Curse et
+              d'Expose sur le monstre, le plus longtemps possible ; ses propres
+              dégâts et sa survie ne comptent pas. Quel que soit le rôle, les
+              auras, sorts de groupe et malédictions de chacun aident les
+              autres.
             </p>
           </div>
         ) : (
@@ -491,6 +496,31 @@ export function BisPanel({
   )
 }
 
+const percentBp = (bp: number) =>
+  `${(bp / 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`
+
+/** The hero's curses on the monster: how much more damage it takes from the party, and how long each stays on. */
+function Debuffs({ result }: { result: FightResult }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm">
+      <p className="font-medium">
+        Debuff sur le monstre : +{percentBp(result.debuff)} de dégâts subis sur
+        un combat
+      </p>
+      {result.debuffs.map((d) => (
+        <p key={d.skill} className="text-xs text-muted-foreground">
+          {skillName(d.skill)} ({statLabel(d.stat)}) : +{percentBp(d.value)},
+          actif {percentBp(d.uptime * 10_000)} du temps
+          {d.uptime < 1 &&
+            (d.fullAt === null
+              ? ", jamais tout le temps"
+              : `, toujours actif à ${statValue("cdr", d.fullAt)} de Cooldown`)}
+        </p>
+      ))}
+    </div>
+  )
+}
+
 /** What the hero wears and casts today, as the imported save has it. */
 function Current({
   hero,
@@ -552,6 +582,7 @@ function Current({
             <Metric label="Soins / s" value={result.healing} />
           </div>
         )}
+        {result && result.debuffs.length > 0 && <Debuffs result={result} />}
         {result && (
           <details className="rounded-md border px-3 py-2">
             <summary className="cursor-pointer text-sm font-medium">

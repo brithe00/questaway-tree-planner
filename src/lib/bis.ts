@@ -502,8 +502,32 @@ export function planUpgrades(
   const withOne = <T>(list: T[], i: number, v: T) =>
     list.map((x, j) => (j === i ? v : x))
 
+  // A debuff hero's skills go to its curses on the monster first, even where the party would gain more from
+  // another of its skills; the party's score only tells equal curses apart.
+  const ownDebuff = (i: number) => (s: Skills) => {
+    const r = results(equipment, withOne(skills, i, s))
+    return (
+      r[i].debuff + 1e-12 * teamScore(r, settings.goal, levels, settings.roles)
+    )
+  }
   const replanSkills = () => {
     heroes.forEach((_, i) => {
+      if (heroes.length > 1 && settings.roles?.[i] === "debuff") {
+        const own = ownDebuff(i)
+        const plan = planSkills(prep(i, equipment[i]), settings, own)
+        if (
+          plan.score > own(skills[i]) * (1 + 1e-4) &&
+          !sameSkills(plan.skills, skills[i])
+        ) {
+          skills[i] = plan.skills
+          push(
+            i,
+            { kind: "skills", skills: plan.skills },
+            evaluate(equipment, skills)
+          )
+        }
+        return
+      }
       const plan = planSkills(prep(i, equipment[i]), settings, (s) =>
         evaluate(equipment, withOne(skills, i, s))
       )
