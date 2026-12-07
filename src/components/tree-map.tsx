@@ -1,5 +1,7 @@
+import { Maximize, Minus, Plus } from "lucide-react"
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 
+import { Button } from "@/components/ui/button"
 import { tree, type Colour, type NodeId, type NodeKind, type TreeNode } from "@/lib/tree"
 
 const RADIUS: Record<NodeKind, number> = { small: 7.7, large: 11, blackhole: 16.5, keystone: 24.2 }
@@ -26,6 +28,7 @@ const KIND_COLOUR: Record<NodeKind, string> = {
   keystone: "#f56fce",
 }
 const LIT_FALLBACK = "#63d63a"
+const PREVIEW = "#ffe39a"
 
 const bounds = (() => {
   const xs = [...tree.nodes.values()].map((n) => n.x)
@@ -40,88 +43,134 @@ const bounds = (() => {
 })()
 
 type View = { x: number; y: number; w: number; h: number }
+type Point = { x: number; y: number }
+
+/** Scales the view by `factor` around a screen point, keeping that point still. The svg letterboxes the view (xMidYMid meet). */
+function zoomView(v: View, rect: DOMRect, client: Point | null, factor: number): View {
+  const at = client ?? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  const scale = Math.max(v.w / rect.width, v.h / rect.height)
+  const px = v.x + (at.x - rect.left - (rect.width - v.w / scale) / 2) * scale
+  const py = v.y + (at.y - rect.top - (rect.height - v.h / scale) / 2) * scale
+  const w = Math.min(bounds.w * 2, Math.max(120, v.w * factor))
+  const k = w / v.w
+  return { x: px - (px - v.x) * k, y: py - (py - v.y) * k, w, h: v.h * k }
+}
 
 type Props = {
   owned: ReadonlySet<NodeId>
   broken: ReadonlySet<NodeId>
+  preview: NodeId[]
   selected: NodeId | null
   onHover: (id: NodeId | null) => void
-  onSelect: (id: NodeId | null) => void
+  /** A tap or click that was not a drag. `id` is null on empty space. */
+  onActivate: (id: NodeId | null, pointerType: string) => void
 }
 
-export function TreeMap({ owned, broken, selected, onHover, onSelect }: Props) {
+export function TreeMap({ owned, broken, preview, selected, onHover, onActivate }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [view, setView] = useState<View>(bounds)
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const pointers = useRef(new Map<number, Point>())
+  const gesture = useRef<{ moved: boolean; pinch: number | null }>({ moved: false, pinch: null })
+
+  const zoomAt = (client: Point | null, factor: number) => {
+    const rect = svgRef.current!.getBoundingClientRect()
+    setView((v) => zoomView(v, rect, client, factor))
+  }
 
   useEffect(() => {
     const svg = svgRef.current!
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       const rect = svg.getBoundingClientRect()
-      const factor = Math.exp(e.deltaY * 0.0015)
-      setView((v) => {
-        const scale = Math.max(v.w / rect.width, v.h / rect.height)
-        const px = v.x + (e.clientX - rect.left - (rect.width - v.w / scale) / 2) * scale
-        const py = v.y + (e.clientY - rect.top - (rect.height - v.h / scale) / 2) * scale
-        const w = Math.min(bounds.w * 2, Math.max(150, v.w * factor))
-        const k = w / v.w
-        return { x: px - (px - v.x) * k, y: py - (py - v.y) * k, w, h: v.h * k }
-      })
+      setView((v) => zoomView(v, rect, { x: e.clientX, y: e.clientY }, Math.exp(e.deltaY * 0.0015)))
     }
     svg.addEventListener("wheel", onWheel, { passive: false })
     return () => svg.removeEventListener("wheel", onWheel)
   }, [])
 
-  const unitsPerPixel = () => {
+  const pan = (dx: number, dy: number) => {
     const rect = svgRef.current!.getBoundingClientRect()
-    return Math.max(view.w / rect.width, view.h / rect.height)
+    setView((v) => {
+      const k = Math.max(v.w / rect.width, v.h / rect.height)
+      return { ...v, x: v.x - dx * k, y: v.y - dy * k }
+    })
   }
 
   const onPointerDown = (e: PointerEvent) => {
-    drag.current = { x: e.clientX, y: e.clientY, moved: false }
-    ;(e.target as Element).setPointerCapture?.(e.pointerId)
+    svgRef.current!.setPointerCapture(e.pointerId)
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pointers.current.size === 1) gesture.current = { moved: false, pinch: null }
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()]
+      gesture.current = { moved: true, pinch: Math.hypot(a.x - b.x, a.y - b.y) }
+    }
   }
+
   const onPointerMove = (e: PointerEvent) => {
-    const d = drag.current
-    if (!d) return
-    const dx = e.clientX - d.x
-    const dy = e.clientY - d.y
-    if (!d.moved && Math.hypot(dx, dy) < 4) return
-    d.moved = true
-    const k = unitsPerPixel()
-    setView((v) => ({ ...v, x: v.x - dx * k, y: v.y - dy * k }))
-    d.x = e.clientX
-    d.y = e.clientY
+    const last = pointers.current.get(e.pointerId)
+    if (!last) return
+    const next = { x: e.clientX, y: e.clientY }
+    const g = gesture.current
+    if (pointers.current.size === 2 && g.pinch) {
+      pointers.current.set(e.pointerId, next)
+      const [a, b] = [...pointers.current.values()]
+      const dist = Math.hypot(a.x - b.x, a.y - b.y)
+      zoomAt({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, g.pinch / dist)
+      g.pinch = dist
+      return
+    }
+    if (!g.moved && Math.hypot(next.x - last.x, next.y - last.y) < 6) return
+    g.moved = true
+    pan(next.x - last.x, next.y - last.y)
+    pointers.current.set(e.pointerId, next)
   }
+
   const onPointerUp = (e: PointerEvent) => {
-    const d = drag.current
-    drag.current = null
-    if (d?.moved) return
-    const id = nodeIdAt(e.target)
-    onSelect(id)
+    pointers.current.delete(e.pointerId)
+    if (pointers.current.size > 0 || gesture.current.moved) return
+    // Pointer capture retargets the event to the svg, so look up what is under the finger.
+    const hit = document.elementFromPoint(e.clientX, e.clientY)
+    onActivate(hit ? nodeIdAt(hit) : null, e.pointerType)
+  }
+
+  const onPointerCancel = (e: PointerEvent) => {
+    pointers.current.delete(e.pointerId)
   }
 
   return (
-    <svg
-      ref={svgRef}
-      className="size-full cursor-grab touch-none select-none active:cursor-grabbing"
-      viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerOver={(e) => onHover(nodeIdAt(e.target))}
-      onPointerLeave={() => onHover(null)}
-      onDoubleClick={() => setView(bounds)}
-    >
-      <TreeLayer owned={owned} broken={broken} />
-      {selected !== null && <SelectionRing node={tree.nodes.get(selected)!} />}
-    </svg>
+    <div className="relative size-full">
+      <svg
+        ref={svgRef}
+        className="size-full cursor-grab touch-none select-none active:cursor-grabbing"
+        viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onPointerOver={(e) => e.pointerType === "mouse" && onHover(nodeIdAt(e.target as Element))}
+        onPointerLeave={() => onHover(null)}
+      >
+        <TreeLayer owned={owned} broken={broken} />
+        <PreviewLayer path={preview} />
+        {selected !== null && <SelectionRing node={tree.nodes.get(selected)!} />}
+      </svg>
+      <div className="absolute right-2 bottom-2 flex flex-col gap-1">
+        <Button size="icon" variant="secondary" aria-label="Zoomer" onClick={() => zoomAt(null, 0.7)}>
+          <Plus />
+        </Button>
+        <Button size="icon" variant="secondary" aria-label="Dézoomer" onClick={() => zoomAt(null, 1 / 0.7)}>
+          <Minus />
+        </Button>
+        <Button size="icon" variant="secondary" aria-label="Recadrer" onClick={() => setView(bounds)}>
+          <Maximize />
+        </Button>
+      </div>
+    </div>
   )
 }
 
-function nodeIdAt(target: EventTarget): NodeId | null {
-  const id = (target as Element).getAttribute?.("data-id")
+function nodeIdAt(target: Element): NodeId | null {
+  const id = target.getAttribute?.("data-id")
   return id === null || id === undefined ? null : Number(id)
 }
 
@@ -178,18 +227,51 @@ function NodeDot({ node, owned, broken }: { node: TreeNode; owned: boolean; brok
   return (
     <g>
       {node.kind === "keystone" && (
-        <circle cx={node.x} cy={node.y} r={r + 7} fill="none" stroke={stroke} strokeOpacity={0.5} strokeWidth={3} strokeDasharray="3 5" />
+        <circle
+          cx={node.x}
+          cy={node.y}
+          r={r + 7}
+          fill="none"
+          stroke={stroke}
+          strokeOpacity={0.5}
+          strokeWidth={3}
+          strokeDasharray="3 5"
+        />
       )}
+      {/* An invisible larger hit area keeps small nodes tappable on a phone. */}
+      <circle data-id={node.id} cx={node.x} cy={node.y} r={Math.max(r, 14)} fill="transparent" className="cursor-pointer" />
       <circle
-        data-id={node.id}
         cx={node.x}
         cy={node.y}
         r={r}
         fill={fill}
         stroke={broken ? "#ff2d2d" : stroke}
         strokeWidth={broken ? 5 : owned ? 3 : 2}
-        className="cursor-pointer"
+        pointerEvents="none"
       />
+    </g>
+  )
+}
+
+function PreviewLayer({ path }: { path: NodeId[] }) {
+  if (!path.length) return null
+  return (
+    <g pointerEvents="none">
+      {path.map((id) => {
+        const n = tree.nodes.get(id)!
+        return (
+          <circle
+            key={id}
+            cx={n.x}
+            cy={n.y}
+            r={RADIUS[n.kind] + 4}
+            fill="none"
+            stroke={PREVIEW}
+            strokeWidth={2.5}
+            strokeDasharray="4 3"
+          />
+        )
+      })}
     </g>
   )
 }
@@ -201,7 +283,7 @@ function SelectionRing({ node }: { node: TreeNode }) {
       cy={node.y}
       r={RADIUS[node.kind] + 9}
       fill="none"
-      stroke="#ffe39a"
+      stroke={PREVIEW}
       strokeWidth={3}
       pointerEvents="none"
     />
