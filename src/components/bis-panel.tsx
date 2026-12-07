@@ -71,8 +71,8 @@ const SLOT_LABEL: Record<string, string> = {
 }
 
 const GOALS: { id: Goal; label: string }[] = [
-  { id: "power", label: "Puissance (dégâts × survie)" },
   { id: "damage", label: "Dégâts" },
+  { id: "power", label: "Puissance (dégâts × survie)" },
   { id: "survival", label: "Survie" },
   { id: "healing", label: "Soins au groupe" },
 ]
@@ -97,16 +97,37 @@ function targetRarity(hero: Hero) {
   return RARITIES.find((r) => r.tier >= tier)?.id ?? "mythic"
 }
 
-/** A party is scored on damage and life: healing counts through the life it gives, so a team has no healing goal. */
+/** Damage first: the survival side is not yet checked against the game, and weighing it in costs a lot of damage. A
+ * healer alone aims at healing; a party has no healing goal, its healing counts through the life it gives. */
 const defaultGoal = (hero: Hero, team: boolean): Goal =>
-  !team && gameClass(hero.classId).role === "warden" ? "healing" : "power"
+  !team && gameClass(hero.classId).role === "warden" ? "healing" : "damage"
 
-const defaultSettings = (hero: Hero, team = false): BisSettings => ({
+/** The best gem or scroll tier the team already uses: the recommendations should not fall below it. */
+function usedTier(heroes: Hero[], tierOf: (item: Item) => number[]) {
+  const tiers = heroes.flatMap((h) =>
+    SLOTS.flatMap((slot) => {
+      const item = h.equipment?.[slot]
+      return item ? tierOf(item) : []
+    })
+  )
+  return tiers.length ? Math.max(3, ...tiers) : 3
+}
+
+const defaultSettings = (
+  hero: Hero,
+  team: boolean,
+  heroes: Hero[]
+): BisSettings => ({
   goal: defaultGoal(hero, team),
   rarity: targetRarity(hero),
   enhancement: 0,
-  gemTier: 3,
-  enchantTier: 3,
+  gemTier: usedTier(heroes, (i) =>
+    i.gems.flatMap((g) => {
+      const gem = g ? gemById.get(g) : undefined
+      return gem ? [gem.tier] : []
+    })
+  ),
+  enchantTier: usedTier(heroes, (i) => (i.enchant ? [i.enchant.tier] : [])),
   barSlots: 3,
 })
 
@@ -143,7 +164,8 @@ export function BisPanel({
   const [settings, setSettings] = useState(() =>
     defaultSettings(
       hero,
-      hero.equipment !== undefined && !hero.bench && party.length > 1
+      hero.equipment !== undefined && !hero.bench && party.length > 1,
+      party.length ? party : [hero]
     )
   )
   const [state, setState] = useState<
@@ -443,11 +465,61 @@ const percentSmall = (gain: number) =>
 const itemLabel = (item: Item) =>
   `${itemName(item.base)} (${rarityLabel(item.rarity)}, niv. ${item.itemLevel}${item.enhancement ? `, +${item.enhancement}` : ""})`
 
+const gemList = (gems: (string | null)[]) => {
+  const counts = new Map<string, number>()
+  for (const g of gems) if (g) counts.set(g, (counts.get(g) ?? 0) + 1)
+  return [...counts]
+    .map(([id, n]) => {
+      const gem = gemById.get(id)
+      const name = gem ? `${gemName(gem.base)} T${gem.tier}` : id
+      return n > 1 ? `${n}× ${name}` : name
+    })
+    .join(", ")
+}
+
+/** What turns a worn piece into the recommended one of the same base, rarity and level: armor has one base per
+ * slot, so the gain comes from its enchant, gems and enhancement, not from another piece. */
+function reworkText(item: Item, worn: Item) {
+  const out: string[] = []
+  if (item.enhancement > worn.enhancement)
+    out.push(`l'améliorer à +${item.enhancement}`)
+  const enchant = (i: Item) =>
+    i.enchant ? `${statLabel(i.enchant.stat)} T${i.enchant.tier}` : null
+  if (item.enchant && enchant(item) !== enchant(worn))
+    out.push(
+      `enchantement ${enchant(item)}${enchant(worn) ? ` au lieu de ${enchant(worn)}` : ""}`
+    )
+  const gems = (i: Item) => [...i.gems].filter(Boolean).sort().join()
+  if (gems(item) !== gems(worn) && item.gems.some(Boolean))
+    out.push(
+      `gemmes ${gemList(item.gems)}${worn.gems.some(Boolean) ? ` au lieu de ${gemList(worn.gems)}` : ""}`
+    )
+  const infusion = (i: Item) =>
+    i.infusion
+      ? `${ELEMENT_LABEL[i.infusion.element]} T${i.infusion.tier}`
+      : null
+  if (item.infusion && infusion(item) !== infusion(worn))
+    out.push(`infusion ${infusion(item)}`)
+  if (!out.length) out.push("le retravailler comme dans l'équipement idéal")
+  return out
+}
+
+const sameKind = (a: Item, b: Item) =>
+  a.base === b.base && a.rarity === b.rarity && a.itemLevel === b.itemLevel
+
 function stepText(step: Step): ReactNode {
   const c = step.change
+  if (c.kind === "target" && c.replaces && sameKind(c.item, c.replaces))
+    return (
+      <>
+        {SLOT_LABEL[c.slot]} : garder{" "}
+        <span className="font-medium">{itemLabel(c.replaces)}</span> et{" "}
+        {reworkText(c.item, c.replaces).join(", ")}
+      </>
+    )
   switch (c.kind) {
-    case "equip":
     case "target":
+    case "equip":
       return (
         <>
           {SLOT_LABEL[c.slot]} : {c.kind === "equip" ? "mettre" : "trouver"}{" "}
