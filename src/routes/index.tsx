@@ -265,6 +265,16 @@ function TreePage() {
                       gems={profile?.gems}
                       account={profile?.account}
                       onUpdateHero={updateHero}
+                      onSetRole={(h, role) => {
+                        const index = profile?.heroes.indexOf(h) ?? -1
+                        if (profile && index >= 0)
+                          dispatch({
+                            type: "updateHero",
+                            id: profile.id,
+                            index,
+                            patch: { role },
+                          })
+                      }}
                     />
                   </Suspense>
                 </ScrollArea>

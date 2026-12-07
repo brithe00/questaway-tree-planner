@@ -8,6 +8,7 @@ import {
   type HeroState,
   type UpgradePlan,
 } from "@/lib/bis"
+import type { Goal, Role } from "@/lib/fight"
 import type { Item } from "@/lib/gear"
 import type { TreeSearch } from "@/lib/tree-search"
 
@@ -52,6 +53,17 @@ function geared(hero: HeroState, settings: BisSettings) {
   return { ...hero, equipment: bis.equipment, skills: bis.skills }
 }
 
+/** A role as a goal for a hero planned alone: a support's own power is the best guess without its party. */
+const ROLE_GOAL: Record<Role, Goal> = {
+  damage: "damage",
+  survival: "survival",
+  support: "power",
+}
+const alone = (settings: BisSettings, i: number): BisSettings => {
+  const role = settings.roles?.[i]
+  return role ? { ...settings, goal: ROLE_GOAL[role] } : settings
+}
+
 // The search takes a few seconds for a party: it runs here so the page keeps responding.
 self.onmessage = (e: MessageEvent<BisRequest>) => {
   const { id, kind = "bis", hero, settings, owned, party } = e.data
@@ -60,14 +72,14 @@ self.onmessage = (e: MessageEvent<BisRequest>) => {
     const index = party?.index ?? 0
     if (kind === "tree") {
       const tree = planTree(
-        team.map((h) => geared(h, settings)),
+        team.map((h, i) => geared(h, alone(settings, i))),
         index,
         settings
       )
       self.postMessage({ id, tree } satisfies BisResponse)
       return
     }
-    const bis = team.map((h) => bestInSlot(bare(h), settings))
+    const bis = team.map((h, i) => bestInSlot(bare(h), alone(settings, i)))
     const plan = owned
       ? planUpgrades(team, owned.inventory, owned.gems, bis, settings)
       : null

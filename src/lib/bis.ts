@@ -5,6 +5,7 @@ import {
   score,
   teamFight,
   teamScore,
+  type Role,
   type FightResult,
   type Goal,
   type Prepared,
@@ -48,6 +49,8 @@ export type BisSettings = {
   enchantTier: number
   /** Active bar size, 1 to 3: one slot, plus one per Rune of Insight and Rune of Mastery. */
   barSlots: number
+  /** In a party, what each hero is for, in party order: the party is scored on these instead of `goal`. */
+  roles?: Role[]
 }
 
 export type Hero = { classId: string; level: number; treeNodes: NodeId[] }
@@ -474,7 +477,7 @@ export function planUpgrades(
   const evaluate = (eqs: Equipment[], sks: Skills[]) =>
     heroes.length === 1
       ? score(results(eqs, sks)[0], settings.goal, levels[0])
-      : teamScore(results(eqs, sks), settings.goal, levels)
+      : teamScore(results(eqs, sks), settings.goal, levels, settings.roles)
 
   const equipment = heroes.map((h) => ({ ...(h.equipment ?? {}) }))
   const skills = heroes.map((h) => knownSkills(h.skills))
@@ -667,7 +670,8 @@ export function planTree(
           skills
         ),
         settings.goal,
-        levels
+        levels,
+        settings.roles
       )
     },
     limitMs

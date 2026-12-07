@@ -669,13 +669,35 @@ export function score(r: FightResult, goal: Goal, level: number): number {
   return Math.sqrt(Math.max(0, r.dps) * lifeOf(r, level))
 }
 
-/** A party's score: its total damage, its heroes' average life, or both as √(damage × life). Healing counts through
- * the life it gives the others, so the healing goal scores like power. */
+/** What a hero is for in its party: dealing the damage, holding the line, or raising the others. */
+export type Role = "damage" | "survival" | "support"
+
+/**
+ * A party's score. With roles: the damage of its damage heroes (all of them if none has that role), times the life
+ * of its survival heroes as √(damage × life); a support hero counts only through what it gives the others. Without
+ * roles: its total damage, its heroes' average life, or both as √(damage × life). Healing counts through the life it
+ * gives the others, so the healing goal scores like power.
+ */
 export function teamScore(
   results: FightResult[],
   goal: Goal,
-  levels: number[]
+  levels: number[],
+  roles?: Role[]
 ): number {
+  if (roles?.length === results.length) {
+    const carries = results.filter((_, i) => roles[i] === "damage")
+    const dps = (carries.length ? carries : results).reduce(
+      (t, r) => t + Math.max(0, r.dps),
+      0
+    )
+    const tanks = results
+      .map((r, i) => ({ r, i }))
+      .filter(({ i }) => roles[i] === "survival")
+    if (!tanks.length) return dps
+    const life =
+      tanks.reduce((t, { r, i }) => t + lifeOf(r, levels[i]), 0) / tanks.length
+    return Math.sqrt(dps * life)
+  }
   const dps = results.reduce((t, r) => t + Math.max(0, r.dps), 0)
   if (goal === "damage") return dps
   const life =

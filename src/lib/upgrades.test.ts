@@ -7,7 +7,14 @@ import {
   type BisSettings,
   type HeroState,
 } from "@/lib/bis"
-import { areaExtra, fight, prepare, teamFight } from "@/lib/fight"
+import {
+  areaExtra,
+  fight,
+  prepare,
+  teamFight,
+  teamScore,
+  type FightResult,
+} from "@/lib/fight"
 import { skillById } from "@/lib/game"
 import type { Item } from "@/lib/gear"
 
@@ -122,4 +129,26 @@ test("an area skill reaches more of a 5.5-monster horde, up to its class cap", (
   // Elemental Salvo is a nova too, but an Archer's area counts 3 targets at most.
   expect(areaExtra(skillById.get("ar_35")!)).toBeCloseTo(2)
   expect(areaExtra(skillById.get("mg_31")!)).toBe(0)
+})
+
+test("with roles, a party scores its damage heroes, the life of its survival ones, and never a support's own", () => {
+  const r = (dps: number, survival: number) =>
+    ({ dps, survival, healing: 0, front: true, stats: {} }) as FightResult
+  const levels = [100, 100, 100]
+  // The support's own damage does not count.
+  expect(
+    teamScore([r(100, 1), r(50, 1), r(999, 1)], "damage", levels, [
+      "damage",
+      "damage",
+      "support",
+    ])
+  ).toBe(150)
+  // A survival hero's life counts with the damage, as √(damage × life).
+  expect(
+    teamScore([r(100, 1), r(0, 400), r(999, 1)], "damage", levels, [
+      "damage",
+      "survival",
+      "support",
+    ])
+  ).toBe(200)
 })

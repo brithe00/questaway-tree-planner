@@ -15,6 +15,8 @@ export type Hero = {
   bench?: boolean
   /** The tree the hero had before an optimised one was applied, to go back to it. */
   treeBackup?: NodeId[]
+  /** What the hero is for in its party, as the player chose it: damage, survival or support of the others. */
+  role?: "damage" | "survival" | "support"
 }
 
 export type ParsedSave = {

@@ -29,6 +29,7 @@ import {
   teamFight,
   type FightResult,
   type Goal,
+  type Role,
 } from "@/lib/fight"
 import {
   game,
@@ -106,6 +107,22 @@ function targetRarity(hero: Hero) {
   return RARITIES.find((r) => r.tier >= tier)?.id ?? "mythic"
 }
 
+/** A hero's role in its party until the player picks one: healers raise the others, guardians hold the line. */
+const defaultRole = (hero: Hero): Role => {
+  const role = gameClass(hero.classId).role
+  return role === "warden"
+    ? "support"
+    : role === "guardian"
+      ? "survival"
+      : "damage"
+}
+
+const ROLES: { id: Role; label: string }[] = [
+  { id: "damage", label: "DPS" },
+  { id: "survival", label: "Survie" },
+  { id: "support", label: "Buffer" },
+]
+
 /** Damage first: the survival side is not yet checked against the game, and weighing it in costs a lot of damage. A
  * healer alone aims at healing; a party has no healing goal, its healing counts through the life it gives. */
 const defaultGoal = (hero: Hero, team: boolean): Goal =>
@@ -145,6 +162,7 @@ export function BisPanel({
   gems,
   account,
   onUpdateHero,
+  onSetRole,
 }: {
   hero: Hero
   /** The heroes of the profile that fight together, the bench left out. */
@@ -155,6 +173,8 @@ export function BisPanel({
   account?: Account
   /** Changes the hero of the profile: the tree search applies its tree with this. */
   onUpdateHero?: (patch: Partial<Hero>) => void
+  /** Sets the role of a hero of the party, given as the profile has it. */
+  onSetRole?: (hero: Hero, role: Role) => void
 }) {
   // The game mode's resistance penalty, as the game's Abyss takes 60% off every resistance.
   const [penalty, setPenalty] = useState(0)
@@ -210,7 +230,10 @@ export function BisPanel({
     account,
     penalty,
   ])
-  const settingsKey = JSON.stringify(settings)
+  // In a party each hero has a role, chosen by the player or from its class; the party is scored on them.
+  const roles = team?.map((h, i) => profileParty[i]?.role ?? defaultRole(h))
+  const effective = roles ? { ...settings, roles } : settings
+  const settingsKey = JSON.stringify(effective)
   const [seenClass, setSeenClass] = useState(hero.classId)
   if (hero.classId !== seenClass) {
     setSeenClass(hero.classId)
@@ -239,7 +262,7 @@ export function BisPanel({
     worker.current.postMessage({
       id,
       hero,
-      settings,
+      settings: effective,
       ...(imported
         ? { owned: { inventory: inventory ?? [], gems: gems ?? {} } }
         : {}),
@@ -283,23 +306,60 @@ export function BisPanel({
           Les objets n'ont rien d'aléatoire : une base, une rareté et un niveau
           fixent leurs affixes.
         </p>
-        <Field label="Objectif">
-          <Select
-            value={settings.goal}
-            onValueChange={(v) => set("goal", v as Goal)}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {GOALS.filter((g) => !team || g.id !== "healing").map((g) => (
-                <SelectItem key={g.id} value={g.id}>
-                  {g.label}
-                </SelectItem>
+        {team && roles ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-medium">Rôles</p>
+            <div className="grid grid-cols-2 gap-2">
+              {team.map((h, i) => (
+                <Field key={i} label={className(h.classId)}>
+                  <Select
+                    value={roles[i]}
+                    onValueChange={(v) =>
+                      profileParty[i] && onSetRole?.(profileParty[i], v as Role)
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ROLES.map((r) => (
+                        <SelectItem key={r.id} value={r.id}>
+                          {r.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
               ))}
-            </SelectContent>
-          </Select>
-        </Field>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              DPS : ses dégâts comptent. Survie : sa survie compte, à part égale
+              avec les dégâts des DPS. Buffer : ses dégâts et sa survie ne
+              comptent pas, seulement ce qu'il apporte aux autres (auras, sorts
+              de groupe, malédictions sur le monstre). Son équipement, ses
+              gemmes, ses sorts et son arbre vont donc là où ils renforcent les
+              DPS et les Survie.
+            </p>
+          </div>
+        ) : (
+          <Field label="Objectif">
+            <Select
+              value={settings.goal}
+              onValueChange={(v) => set("goal", v as Goal)}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {GOALS.map((g) => (
+                  <SelectItem key={g.id} value={g.id}>
+                    {g.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <Field label="Rareté">
             <Select
@@ -392,7 +452,7 @@ export function BisPanel({
         hero={hero}
         team={team}
         teamIndex={teamIndex}
-        settings={settings}
+        settings={effective}
         onUpdateHero={onUpdateHero}
       />
 

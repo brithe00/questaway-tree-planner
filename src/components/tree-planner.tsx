@@ -16,6 +16,10 @@ const GOAL_TEXT: Record<Goal, string> = {
   healing: "les soins",
 }
 
+/** What a search aimed at: its goal, or a party's roles. */
+const aimOf = (settings: BisSettings) =>
+  JSON.stringify([settings.goal, settings.roles])
+
 const sameNodes = (a: readonly NodeId[], b: readonly NodeId[]) =>
   a.length === b.length && new Set([...a, ...b]).size === a.length
 
@@ -87,7 +91,13 @@ export function TreePlanner({
   const [state, setState] = useState<
     | { status: "idle" }
     | { status: "running" }
-    | { status: "done"; search: TreeSearch; from: NodeId[]; goal: Goal }
+    | {
+        status: "done"
+        search: TreeSearch
+        from: NodeId[]
+        goal: Goal
+        aim: string
+      }
     | { status: "error"; message: string }
   >({ status: "idle" })
   const worker = useRef<Worker | null>(null)
@@ -101,10 +111,11 @@ export function TreePlanner({
     )
     const from = hero.treeNodes
     const goal = settings.goal
+    const aim = aimOf(settings)
     worker.current.onmessage = (e: MessageEvent<BisResponse>) =>
       setState(
         e.data.tree
-          ? { status: "done", search: e.data.tree, from, goal }
+          ? { status: "done", search: e.data.tree, from, goal, aim }
           : { status: "error", message: e.data.error ?? "Échec du calcul." }
       )
     setState({ status: "running" })
@@ -122,7 +133,7 @@ export function TreePlanner({
   const stale =
     done &&
     !applied &&
-    (!sameNodes(done.from, hero.treeNodes) || done.goal !== settings.goal)
+    (!sameNodes(done.from, hero.treeNodes) || done.aim !== aimOf(settings))
   const gain = done ? done.search.score / done.search.start - 1 : 0
   const removed = done
     ? done.from.filter((id) => !done.search.nodes.includes(id))
@@ -136,8 +147,10 @@ export function TreePlanner({
       <h2 className="text-sm font-medium">Arbre de talents</h2>
       <p className="text-sm text-muted-foreground">
         Cherche les points de l'arbre qui font gagner le plus pour{" "}
-        {GOAL_TEXT[settings.goal]}
-        {team ? " de l'équipe" : ""}, avec l'équipement et la barre de sorts{" "}
+        {team && settings.roles
+          ? "l'équipe, selon les rôles choisis"
+          : GOAL_TEXT[settings.goal]}
+        , avec l'équipement et la barre de sorts{" "}
         {hero.equipment ? "actuels" : "recommandés"}. Il part de l'arbre du
         héros et le modifie petit à petit : rends des points là où ils
         rapportent le moins, reprends-les là où ils rapportent le plus.
@@ -173,15 +186,17 @@ export function TreePlanner({
                 <span className="font-medium text-emerald-500 tabular-nums">
                   {percent(gain)}
                 </span>{" "}
-                {done.goal === "damage"
-                  ? "de dégâts"
-                  : done.goal === "survival"
-                    ? "de survie"
-                    : done.goal === "healing" && !team
-                      ? "de soins"
-                      : "de puissance"}
-                {team ? " pour l'équipe" : ""}, en changeant {added.length}{" "}
-                point{added.length > 1 ? "s" : ""}.
+                {team && settings.roles
+                  ? "de score d'équipe selon les rôles"
+                  : done.goal === "damage"
+                    ? "de dégâts"
+                    : done.goal === "survival"
+                      ? "de survie"
+                      : done.goal === "healing" && !team
+                        ? "de soins"
+                        : "de puissance"}
+                {team && !settings.roles ? " pour l'équipe" : ""}, en changeant{" "}
+                {added.length} point{added.length > 1 ? "s" : ""}.
               </p>
               <Changes title="À rendre" ids={removed} tone="text-destructive" />
               <Changes title="À prendre" ids={added} tone="text-emerald-500" />
