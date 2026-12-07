@@ -18,6 +18,8 @@ const pct = (x: number) =>
 
 /** What a value does in a fight, when the number alone does not say: a cap, a chance against a monster. */
 function note(stat: Stat, v: number, d: ReturnType<typeof defences>) {
+  if (RESISTS.includes(stat) && v < 0)
+    return `négative : dégâts de cet élément ×${(1 - Math.max(-1, v / bps)).toLocaleString("fr-FR", { maximumFractionDigits: 2 })}`
   if (RESISTS.includes(stat))
     return v / bps > d.resistCap
       ? `plafond ${pct(d.resistCap)}, le reste ne sert pas`

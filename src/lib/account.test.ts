@@ -63,3 +63,12 @@ test("an exported profile keeps its account", () => {
   )
   expect(again.account).toEqual(first.account)
 })
+
+test("a game mode's penalty comes off every resistance, below zero too", () => {
+  const build = { classId: "mage", level: 100, treeNodes: [], equipment: {} }
+  const plain = heroSheet(build)
+  const abyss = heroSheet({ ...build, resistPenalty: 6000 })
+  for (const k of ["fireResist", "iceResist", "lightningResist", "chaosResist"])
+    expect(abyss[k]).toBe(plain[k] - 6000)
+  expect(abyss.health).toBe(plain.health)
+})

@@ -30,11 +30,18 @@ export type BisResponse = {
   error?: string
 }
 
-const bare = ({ classId, level, treeNodes, account }: HeroState) => ({
+const bare = ({
   classId,
   level,
   treeNodes,
   account,
+  resistPenalty,
+}: HeroState) => ({
+  classId,
+  level,
+  treeNodes,
+  account,
+  resistPenalty,
 })
 
 /** A hero as it fights for the tree search: what it wears and casts, from the save; without one, the recommended

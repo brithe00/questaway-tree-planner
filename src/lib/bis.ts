@@ -361,7 +361,7 @@ function improveGear(
 
 /** Gear and skills for a hero: alternates the two until neither improves, a few rounds at most. */
 export function bestInSlot(
-  hero: Hero & { account?: AccountBonus },
+  hero: Hero & { account?: AccountBonus; resistPenalty?: number },
   settings: BisSettings
 ): BisResult {
   gameClass(hero.classId)
@@ -437,6 +437,8 @@ export type HeroState = Hero & {
   skills?: Skills
   /** What the player's account gives the hero. */
   account?: AccountBonus
+  /** Resistance the game mode takes off, in basis points. */
+  resistPenalty?: number
 }
 
 const MAX_STEPS = 15

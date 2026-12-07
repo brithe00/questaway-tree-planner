@@ -73,6 +73,12 @@ const SLOT_LABEL: Record<string, string> = {
   ring2: "Anneau",
 }
 
+/** Game modes that take resistance off every hero, as the game's tooltip shows it ("Penalty (Abyss) −60%"). */
+const MODES = [
+  { penalty: 0, label: "Normal" },
+  { penalty: 6000, label: "Abyss / Tour : −60 % de résistances" },
+]
+
 const GOALS: { id: Goal; label: string }[] = [
   { id: "damage", label: "Dégâts" },
   { id: "power", label: "Puissance (dégâts × survie)" },
@@ -150,19 +156,25 @@ export function BisPanel({
   /** Changes the hero of the profile: the tree search applies its tree with this. */
   onUpdateHero?: (patch: Partial<Hero>) => void
 }) {
-  // The account's bonus goes on every hero, as in the game.
+  // The game mode's resistance penalty, as the game's Abyss takes 60% off every resistance.
+  const [penalty, setPenalty] = useState(0)
+  // The account's bonus and the mode's penalty go on every hero, as in the game.
   const { hero, party } = useMemo(() => {
     const bonus = account
       ? accountBonus(account, Math.max(1, profileParty.length))
       : undefined
-    if (!bonus) return { hero: profileHero, party: profileParty }
-    const party = profileParty.map((h) => ({ ...h, account: bonus }))
+    if (!bonus && !penalty) return { hero: profileHero, party: profileParty }
+    const extra = {
+      ...(bonus ? { account: bonus } : {}),
+      ...(penalty ? { resistPenalty: penalty } : {}),
+    }
+    const party = profileParty.map((h) => ({ ...h, ...extra }))
     const index = profileParty.indexOf(profileHero)
     return {
-      hero: index >= 0 ? party[index] : { ...profileHero, account: bonus },
+      hero: index >= 0 ? party[index] : { ...profileHero, ...extra },
       party,
     }
-  }, [account, profileHero, profileParty])
+  }, [account, penalty, profileHero, profileParty])
   const [settings, setSettings] = useState(() =>
     defaultSettings(
       hero,
@@ -196,6 +208,7 @@ export function BisPanel({
     imported ? [inventory, gems] : null,
     team,
     account,
+    penalty,
   ])
   const settingsKey = JSON.stringify(settings)
   const [seenClass, setSeenClass] = useState(hero.classId)
@@ -242,6 +255,23 @@ export function BisPanel({
 
   return (
     <div className="flex flex-col gap-4 p-4">
+      <Field label="Mode de jeu">
+        <Select
+          value={String(penalty)}
+          onValueChange={(v) => setPenalty(Number(v))}
+        >
+          <SelectTrigger className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {MODES.map((m) => (
+              <SelectItem key={m.penalty} value={String(m.penalty)}>
+                {m.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
       <Current hero={hero} team={team} inventory={inventory} gems={gems} />
       <section className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">

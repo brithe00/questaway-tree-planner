@@ -11,6 +11,8 @@ export type Build = {
   equipment: Equipment
   /** What the player's account gives every hero (runes, pets...), when a save says. */
   account?: AccountBonus
+  /** Resistance lost to every element in some game modes, in basis points: the Abyss takes 6000 (60%). */
+  resistPenalty?: number
 }
 
 type Conversion = { alvo: Stat; fracao: number; doFisico?: boolean }
@@ -209,10 +211,22 @@ export function heroSheet(
   s.haste += Math.floor(
     Math.max(0, s.cdr) * (rules.basicCooldown[c.baseClass] ?? 0)
   )
-  return build.account && !options.noTree
-    ? withAccount(s, build.account, physicalConversion(build))
-    : s
+  const out =
+    build.account && !options.noTree
+      ? withAccount(s, build.account, physicalConversion(build))
+      : s
+  // The mode's penalty comes off the total, as the game's resistance tooltip shows it.
+  if (build.resistPenalty)
+    for (const k of RESISTS) out[k] = (out[k] ?? 0) - build.resistPenalty
+  return out
 }
+
+const RESISTS: Stat[] = [
+  "fireResist",
+  "iceResist",
+  "lightningResist",
+  "chaosResist",
+]
 
 /** Physical damage an infused weapon, or the Engineer's innate lightning, turns into an element in combat. */
 export function physicalConversion(
