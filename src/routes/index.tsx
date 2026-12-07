@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { FileJson, Plus, TriangleAlert } from "lucide-react"
-import { useEffect, useMemo, useReducer, useState } from "react"
+import { lazy, Suspense, useEffect, useMemo, useReducer, useState } from "react"
 
 import { HeroPanel, MAX_LEVEL } from "@/components/hero-panel"
 import { NodeCard, type NodeAction } from "@/components/node-card"
@@ -8,8 +8,15 @@ import { ProfileBar } from "@/components/profile-bar"
 import { TreeMap } from "@/components/tree-map"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CLASSES } from "@/lib/classes"
-import { exportProfile, freeName, libraryReducer, loadLibrary, storeLibrary } from "@/lib/library"
+import {
+  exportProfile,
+  freeName,
+  libraryReducer,
+  loadLibrary,
+  storeLibrary,
+} from "@/lib/library"
 import { applyPlan, describePlan, planFor } from "@/lib/plan"
 import { parseSave, type Hero } from "@/lib/save"
 import { tree, unreachable, type NodeId } from "@/lib/tree"
@@ -22,7 +29,16 @@ export const Route = createFileRoute("/")({
   component: TreePage,
 })
 
-const blankHero = (): Hero => ({ classId: CLASSES[0].id, level: MAX_LEVEL, treeNodes: [] })
+// The BIS tab brings the game data (gear, gems, skills) with it, so it loads when first opened.
+const BisPanel = lazy(() =>
+  import("@/components/bis-panel").then((m) => ({ default: m.BisPanel }))
+)
+
+const blankHero = (): Hero => ({
+  classId: CLASSES[0].id,
+  level: MAX_LEVEL,
+  treeNodes: [],
+})
 
 function TreePage() {
   const { hero: heroParam = 0 } = Route.useSearch()
@@ -42,7 +58,8 @@ function TreePage() {
     return () => window.removeEventListener("keydown", onKey)
   }, [expanded])
 
-  const profile = library.profiles.find((p) => p.id === library.activeId) ?? null
+  const profile =
+    library.profiles.find((p) => p.id === library.activeId) ?? null
   const heroIndex = profile?.heroes[heroParam] ? heroParam : 0
   const hero = profile?.heroes[heroIndex] ?? null
   const owned = useMemo(() => new Set(hero?.treeNodes ?? []), [hero])
@@ -56,7 +73,8 @@ function TreePage() {
   }
 
   const updateHero = (patch: Partial<Hero>) => {
-    if (profile) dispatch({ type: "updateHero", id: profile.id, index: heroIndex, patch })
+    if (profile)
+      dispatch({ type: "updateHero", id: profile.id, index: heroIndex, patch })
   }
 
   const run = (id: NodeId) => {
@@ -66,7 +84,10 @@ function TreePage() {
 
   const importFile = async (file: File) => {
     try {
-      dispatch({ type: "add", profile: parseSave(await file.text(), file.name) })
+      dispatch({
+        type: "add",
+        profile: parseSave(await file.text(), file.name),
+      })
       resetView()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -74,7 +95,14 @@ function TreePage() {
   }
 
   const newProfile = () => {
-    dispatch({ type: "add", profile: { name: freeName(library, "Profil"), heroes: [blankHero()], unknownNodes: [] } })
+    dispatch({
+      type: "add",
+      profile: {
+        name: freeName(library, "Profil"),
+        heroes: [blankHero()],
+        unknownNodes: [],
+      },
+    })
     resetView()
   }
 
@@ -95,7 +123,11 @@ function TreePage() {
   const planText = plan ? describePlan(plan) : null
   const action: NodeAction | null =
     plan && planText && hovered === null && focus !== null
-      ? { label: planText.action, disabled: plan.kind === "take" && !plan.affordable, run: () => run(focus) }
+      ? {
+          label: planText.action,
+          disabled: plan.kind === "take" && !plan.affordable,
+          run: () => run(focus),
+        }
       : null
 
   return (
@@ -168,7 +200,8 @@ function TreePage() {
             </div>
           )}
           <p className="pointer-events-none absolute bottom-2 left-3 hidden text-xs text-white/50 lg:block">
-            Clic : prendre ou rendre · glisser ou défiler : se déplacer · Ctrl/⌘ + molette ou pincer : zoomer
+            Clic : prendre ou rendre · glisser ou défiler : se déplacer · Ctrl/⌘
+            + molette ou pincer : zoomer
           </p>
         </main>
 
@@ -179,37 +212,75 @@ function TreePage() {
             </div>
           )}
           {profile && hero ? (
-            <ScrollArea className="min-h-0 flex-1">
-              <HeroPanel
-                profile={profile}
-                heroIndex={heroIndex}
-                owned={owned}
-                broken={broken}
-                onRename={(name) => dispatch({ type: "rename", id: profile.id, name })}
-                onPickHero={(hero) => {
-                  setSelected(null)
-                  navigate({ search: { hero } })
-                }}
-                onAddHero={() => {
-                  dispatch({ type: "addHero", id: profile.id, hero: blankHero() })
-                  navigate({ search: { hero: profile.heroes.length } })
-                }}
-                onRemoveHero={(index) => {
-                  dispatch({ type: "removeHero", id: profile.id, index })
-                  navigate({ search: {} })
-                }}
-                onUpdateHero={updateHero}
-                onFocusNode={setSelected}
-              />
-            </ScrollArea>
+            <Tabs defaultValue="tree" className="min-h-0 flex-1 gap-0">
+              <TabsList className="mx-3 mt-3 w-auto">
+                <TabsTrigger value="tree">Arbre et stats</TabsTrigger>
+                <TabsTrigger value="bis">BIS</TabsTrigger>
+              </TabsList>
+              <TabsContent value="tree" className="min-h-0">
+                <ScrollArea className="h-full">
+                  <HeroPanel
+                    profile={profile}
+                    heroIndex={heroIndex}
+                    owned={owned}
+                    broken={broken}
+                    onRename={(name) =>
+                      dispatch({ type: "rename", id: profile.id, name })
+                    }
+                    onPickHero={(hero) => {
+                      setSelected(null)
+                      navigate({ search: { hero } })
+                    }}
+                    onAddHero={() => {
+                      dispatch({
+                        type: "addHero",
+                        id: profile.id,
+                        hero: blankHero(),
+                      })
+                      navigate({ search: { hero: profile.heroes.length } })
+                    }}
+                    onRemoveHero={(index) => {
+                      dispatch({ type: "removeHero", id: profile.id, index })
+                      navigate({ search: {} })
+                    }}
+                    onUpdateHero={updateHero}
+                    onFocusNode={setSelected}
+                  />
+                </ScrollArea>
+              </TabsContent>
+              <TabsContent value="bis" className="min-h-0">
+                <ScrollArea className="h-full">
+                  <Suspense
+                    fallback={
+                      <p className="p-4 text-sm text-muted-foreground">
+                        Chargement des données du jeu…
+                      </p>
+                    }
+                  >
+                    <BisPanel
+                      key={`${profile?.id}-${heroIndex}`}
+                      hero={hero}
+                      inventory={profile?.inventory}
+                      gems={profile?.gems}
+                    />
+                  </Suspense>
+                </ScrollArea>
+              </TabsContent>
+            </Tabs>
           ) : (
             <ScrollArea className="min-h-0 flex-1">
               <EmptyState onNew={newProfile} />
             </ScrollArea>
           )}
           <footer className="border-t px-4 py-2 text-xs text-muted-foreground">
-            Outil de fan non officiel, sans lien avec ART X GAMES. Données de l'arbre :{" "}
-            <a href="https://questaway.wiki/passive-tree" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+            Outil de fan non officiel, sans lien avec ART X GAMES. Données de
+            l'arbre :{" "}
+            <a
+              href="https://questaway.wiki/passive-tree"
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2"
+            >
               questaway.wiki
             </a>
             .
@@ -227,13 +298,18 @@ function EmptyState({ onNew }: { onNew: () => void }) {
       <Button variant="outline" className="self-start" onClick={onNew}>
         <Plus /> Nouveau profil vide
       </Button>
-      <p>Un profil vide donne un héros niveau 100 et un arbre vierge pour tester des chemins. Tes profils restent dans ce navigateur.</p>
+      <p>
+        Un profil vide donne un héros niveau 100 et un arbre vierge pour tester
+        des chemins. Tes profils restent dans ce navigateur.
+      </p>
       <p className="flex items-center gap-1 text-foreground">
         <FileJson className="size-4" /> Ou importe un JSON
       </p>
       <p>
-        Le <code>save.json</code> du jeu est dans <code>%APPDATA%\com.artxgames.questaway</code>. Ferme le jeu avant pour avoir la dernière
-        progression. Un profil exporté depuis cet outil se réimporte aussi.
+        Le <code>save.json</code> du jeu est dans{" "}
+        <code>%APPDATA%\com.artxgames.questaway</code>. Ferme le jeu avant pour
+        avoir la dernière progression. Un profil exporté depuis cet outil se
+        réimporte aussi.
       </p>
     </div>
   )

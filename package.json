@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "fetch-tree": "node scripts/fetch-tree.mjs",
+    "fetch-game-data": "node scripts/fetch-game-data.mjs",
     "test": "vitest run",
     "e2e": "node e2e/flow.mjs",
     "assets": "node scripts/make-assets.mjs"
@@ -36,6 +37,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6",
+    "acorn": "^8.19.0",
     "eslint": "^10",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",

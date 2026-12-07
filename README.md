@@ -8,7 +8,14 @@ npm run dev          # http://localhost:5173
 npm test             # unit tests on the tree, planner and profile library
 npm run e2e          # browser run against the dev server (APP_URL=... to point elsewhere); needs Chrome
 npm run fetch-tree   # refresh src/data/passive-tree.json from questaway.wiki after a game update
+npm run fetch-game-data  # refresh src/data/game-data.json (gear, gems, skills, combat rules) the same way
 ```
+
+The BIS tab recommends gear (jewelry bases, gems and runewords, enchants), skill ranks and the active bar for a
+hero's class, level and current tree. `fetch-game-data` reads the wiki's JavaScript bundles with acorn and never runs
+them; `src/lib/sheet.ts` and `src/lib/fight.ts` model the hero sheet and combat from the formulas the wiki documents,
+`src/lib/bis.ts` searches. With a game save, it first plans upgrades from what the player owns (bag, stash,
+loose gems, skill points), then lists the recommended items that would gain the most. It is a model for ranking choices, not a fight replay.
 
 Profiles live in the browser's localStorage. "Exporter en JSON" writes a file that "Importer" reads back.
 Import also takes the game's `save.json` (`%APPDATA%\com.artxgames.questaway`), `{ heroes: [...] }`,
