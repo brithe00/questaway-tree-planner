@@ -6,7 +6,7 @@ export type Hero = {
   treeNodes: NodeId[]
 }
 
-export type Profile = {
+export type ParsedSave = {
   name: string
   heroes: Hero[]
   /** Ids in the file that this version of the tree does not know. */
@@ -27,10 +27,10 @@ function toHero(v: unknown, index: number): Hero | null {
 }
 
 /**
- * Accepts the game's save.json ({ game: { heroes, bench } }), a wiki build ({ heroes }),
- * a single hero ({ treeNodes }), or a bare array of node ids.
+ * Accepts the game's save.json ({ game: { heroes, bench } }), a wiki build or an exported profile
+ * ({ name?, heroes }), a single hero ({ treeNodes }), or a bare array of node ids.
  */
-export function parseSave(text: string, name: string): Profile {
+export function parseSave(text: string, fileName: string): ParsedSave {
   const json: unknown = JSON.parse(text)
 
   let rawHeroes: unknown[]
@@ -57,25 +57,6 @@ export function parseSave(text: string, name: string): Profile {
   ]
   for (const h of heroes) h.treeNodes = h.treeNodes.filter((id) => tree.nodes.has(id) && id !== tree.start)
 
+  const name = isObject(json) && typeof json.name === "string" && json.name.trim() ? json.name : fileName.replace(/\.json$/i, "")
   return { name, heroes, unknownNodes }
-}
-
-export function newProfile(classId: string, level: number): Profile {
-  return { name: "Profil de test", heroes: [{ classId, level, treeNodes: [] }], unknownNodes: [] }
-}
-
-const STORAGE_KEY = "questaway.profile"
-
-export function loadStoredProfile(): Profile | null {
-  try {
-    const v = localStorage.getItem(STORAGE_KEY)
-    return v ? (JSON.parse(v) as Profile) : null
-  } catch {
-    return null
-  }
-}
-
-export function storeProfile(profile: Profile | null) {
-  if (profile) localStorage.setItem(STORAGE_KEY, JSON.stringify(profile))
-  else localStorage.removeItem(STORAGE_KEY)
 }

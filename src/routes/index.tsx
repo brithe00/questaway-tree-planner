@@ -1,19 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { Eraser, FileJson, Plus, Trash2, TriangleAlert } from "lucide-react"
-import { useMemo, useRef, useState } from "react"
+import { FileJson, Plus, TriangleAlert } from "lucide-react"
+import { useEffect, useMemo, useReducer, useState } from "react"
 
+import { HeroPanel, MAX_LEVEL } from "@/components/hero-panel"
 import { NodeCard, type NodeAction } from "@/components/node-card"
+import { ProfileBar } from "@/components/profile-bar"
 import { TreeMap } from "@/components/tree-map"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Separator } from "@/components/ui/separator"
-import { CLASSES, className } from "@/lib/classes"
-import { loadStoredProfile, newProfile, parseSave, storeProfile, type Hero, type Profile } from "@/lib/save"
-import { formatLine, keystoneLines, sumStats } from "@/lib/stats"
-import { pathTo, refund, tree, unreachable, type NodeId } from "@/lib/tree"
+import { CLASSES } from "@/lib/classes"
+import { exportProfile, freeName, libraryReducer, loadLibrary, storeLibrary } from "@/lib/library"
+import { applyPlan, describePlan, planFor } from "@/lib/plan"
+import { parseSave, type Hero } from "@/lib/save"
+import { tree, unreachable, type NodeId } from "@/lib/tree"
 
 export const Route = createFileRoute("/")({
   validateSearch: (search): { hero?: number } => {
@@ -23,95 +22,60 @@ export const Route = createFileRoute("/")({
   component: TreePage,
 })
 
-const GROUP_LABEL = {
-  attack: "Attack",
-  defence: "Defence",
-  life: "Health",
-  elemental: "Elemental",
-  chaos: "Chaos & DoT",
-  pace: "Speed",
-}
-
-const MAX_LEVEL = 100
-
-/** What clicking a node would do for this hero. */
-type Plan =
-  | { kind: "origin" }
-  | { kind: "take"; path: NodeId[]; affordable: boolean }
-  | { kind: "refund"; freed: number }
-
-function planFor(owned: ReadonlySet<NodeId>, points: number, id: NodeId): Plan {
-  if (id === tree.start) return { kind: "origin" }
-  if (owned.has(id)) return { kind: "refund", freed: owned.size - refund(owned, id).size }
-  const path = pathTo(owned, id)
-  return { kind: "take", path, affordable: path.length <= points }
-}
-
-function describePlan(plan: Plan): { hint: string; action: string } | null {
-  switch (plan.kind) {
-    case "origin":
-      return null
-    case "refund":
-      return {
-        hint: plan.freed > 1 ? `Rendre ce node libère ${plan.freed} points (les nodes qui en dépendent partent aussi).` : "Rendre ce node libère 1 point.",
-        action: `Rendre (${plan.freed} pt${plan.freed > 1 ? "s" : ""})`,
-      }
-    case "take":
-      return plan.affordable
-        ? { hint: `Coût : ${plan.path.length} point${plan.path.length > 1 ? "s" : ""} par le chemin le plus court.`, action: `Prendre (${plan.path.length} pt${plan.path.length > 1 ? "s" : ""})` }
-        : { hint: `Pas assez de points : il en faut ${plan.path.length}.`, action: `${plan.path.length} points requis` }
-  }
-}
+const blankHero = (): Hero => ({ classId: CLASSES[0].id, level: MAX_LEVEL, treeNodes: [] })
 
 function TreePage() {
-  const { hero: heroIndex = 0 } = Route.useSearch()
+  const { hero: heroParam = 0 } = Route.useSearch()
   const navigate = Route.useNavigate()
-  const [profile, setProfile] = useState<Profile | null>(loadStoredProfile)
+  const [library, dispatch] = useReducer(libraryReducer, undefined, loadLibrary)
   const [error, setError] = useState<string | null>(null)
   const [hovered, setHovered] = useState<NodeId | null>(null)
   const [selected, setSelected] = useState<NodeId | null>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
+  const [expanded, setExpanded] = useState(false)
 
-  const index = profile?.heroes[heroIndex] ? heroIndex : 0
-  const hero = profile?.heroes[index] ?? null
-  const level = hero?.level ?? 1
+  useEffect(() => storeLibrary(library), [library])
+
+  useEffect(() => {
+    if (!expanded) return
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setExpanded(false)
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [expanded])
+
+  const profile = library.profiles.find((p) => p.id === library.activeId) ?? null
+  const heroIndex = profile?.heroes[heroParam] ? heroParam : 0
+  const hero = profile?.heroes[heroIndex] ?? null
   const owned = useMemo(() => new Set(hero?.treeNodes ?? []), [hero])
   const broken = useMemo(() => new Set(unreachable(owned)), [owned])
-  const stats = useMemo(() => sumStats(owned, level), [owned, level])
-  const points = level - owned.size
-  const keystones = [...owned].map((id) => tree.nodes.get(id)!).filter((n) => n.keystone)
+  const points = (hero?.level ?? 0) - owned.size
 
-  const save = (next: Profile | null) => {
-    setProfile(next)
-    storeProfile(next)
+  const resetView = () => {
+    setSelected(null)
+    setError(null)
+    navigate({ search: {} })
   }
 
   const updateHero = (patch: Partial<Hero>) => {
-    if (!profile || !hero) return
-    save({ ...profile, heroes: profile.heroes.map((h, i) => (i === index ? { ...h, ...patch } : h)) })
+    if (profile) dispatch({ type: "updateHero", id: profile.id, index: heroIndex, patch })
   }
 
-  const apply = (plan: Plan, id: NodeId) => {
-    if (plan.kind === "take" && plan.affordable) updateHero({ treeNodes: [...owned, ...plan.path] })
-    if (plan.kind === "refund") updateHero({ treeNodes: [...refund(owned, id)] })
+  const run = (id: NodeId) => {
+    const next = applyPlan(owned, planFor(owned, points, id), id)
+    if (next) updateHero({ treeNodes: next })
   }
 
   const importFile = async (file: File) => {
     try {
-      save(parseSave(await file.text(), file.name))
-      setError(null)
-      setSelected(null)
-      navigate({ search: {} })
+      dispatch({ type: "add", profile: parseSave(await file.text(), file.name) })
+      resetView()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
   }
 
-  const startProfile = () => {
-    save(newProfile(CLASSES[0].id, MAX_LEVEL))
-    setError(null)
-    setSelected(null)
-    navigate({ search: {} })
+  const newProfile = () => {
+    dispatch({ type: "add", profile: { name: freeName(library, "Profil"), heroes: [blankHero()], unknownNodes: [] } })
+    resetView()
   }
 
   // A mouse hovers to preview and clicks to act; a finger taps to open the card, which holds the button.
@@ -119,7 +83,7 @@ function TreePage() {
     if (id === null || !hero) return setSelected(id)
     if (pointerType === "mouse") {
       setSelected(id)
-      apply(planFor(owned, points, id), id)
+      run(id)
     } else {
       setSelected(id === selected ? null : id)
     }
@@ -131,7 +95,7 @@ function TreePage() {
   const planText = plan ? describePlan(plan) : null
   const action: NodeAction | null =
     plan && planText && hovered === null && focus !== null
-      ? { label: planText.action, disabled: plan.kind === "take" && !plan.affordable, run: () => apply(plan, focus) }
+      ? { label: planText.action, disabled: plan.kind === "take" && !plan.affordable, run: () => run(focus) }
       : null
 
   return (
@@ -144,41 +108,39 @@ function TreePage() {
         if (file) void importFile(file)
       }}
     >
-      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2 sm:px-4">
-        <h1 className="font-heading font-medium">
-          QuestAway<span className="hidden sm:inline"> · Passive tree</span>
+      <header className="flex items-center gap-2 border-b px-3 py-2 sm:px-4">
+        <h1 className="shrink-0 font-heading font-medium">
+          QuestAway<span className="hidden xl:inline"> · Passive tree</span>
         </h1>
-        <span className="hidden text-xs text-muted-foreground lg:inline">
-          {tree.nodes.size.toLocaleString("fr-FR")} nodes · {tree.edges.length.toLocaleString("fr-FR")} liens
-        </span>
-        <div className="ml-auto flex items-center gap-1 sm:gap-2">
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file) void importFile(file)
-              e.target.value = ""
-            }}
-          />
-          <Button variant="outline" onClick={startProfile}>
-            <Plus /> <span className="hidden sm:inline">Nouveau profil</span>
-          </Button>
-          <Button onClick={() => fileInput.current?.click()}>
-            <FileJson /> <span className="hidden sm:inline">Importer un JSON</span>
-          </Button>
-          {profile && (
-            <Button variant="ghost" size="icon" aria-label="Supprimer le profil" onClick={() => save(null)}>
-              <Trash2 />
-            </Button>
-          )}
-        </div>
+        <ProfileBar
+          library={library}
+          active={profile}
+          onSelect={(id) => {
+            dispatch({ type: "select", id })
+            resetView()
+          }}
+          onNew={newProfile}
+          onImport={(file) => void importFile(file)}
+          onDuplicate={(id) => {
+            dispatch({ type: "duplicate", id })
+            resetView()
+          }}
+          onExport={exportProfile}
+          onRemove={(id) => {
+            dispatch({ type: "remove", id })
+            resetView()
+          }}
+        />
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main className="relative h-[58svh] shrink-0 bg-[radial-gradient(ellipse_at_center,#1b1530_0%,#07060c_70%)] lg:h-auto lg:min-w-0 lg:flex-1">
+        <main
+          className={
+            expanded
+              ? "fixed inset-0 z-40 bg-[radial-gradient(ellipse_at_center,#1b1530_0%,#07060c_70%)]"
+              : "relative h-[58svh] shrink-0 bg-[radial-gradient(ellipse_at_center,#1b1530_0%,#07060c_70%)] lg:h-auto lg:min-w-0 lg:flex-1"
+          }
+        >
           <TreeMap
             owned={owned}
             broken={broken}
@@ -186,22 +148,24 @@ function TreePage() {
             selected={selected}
             onHover={setHovered}
             onActivate={onActivate}
+            expanded={expanded}
+            onToggleExpanded={() => setExpanded((v) => !v)}
           />
           {focusNode && (
             <div
-              className={`absolute inset-x-2 bottom-2 sm:inset-x-auto sm:top-3 sm:bottom-auto sm:left-3 ${action ? "" : "pointer-events-none"} max-sm:right-14`}
+              className={`absolute inset-x-2 bottom-2 max-sm:right-14 sm:inset-x-auto sm:top-3 sm:bottom-auto sm:left-3 ${action ? "" : "pointer-events-none"}`}
             >
               <NodeCard
                 node={focusNode}
                 owned={focus === tree.start || owned.has(focusNode.id)}
-                level={level}
+                level={hero?.level ?? 1}
                 hint={planText?.hint ?? null}
                 action={action}
               />
             </div>
           )}
           <p className="pointer-events-none absolute bottom-2 left-3 hidden text-xs text-white/50 lg:block">
-            Clic : prendre ou rendre · glisser : bouger · molette : zoom · dépose un .json n'importe où
+            Clic : prendre ou rendre · glisser ou défiler : se déplacer · Ctrl/⌘ + molette ou pincer : zoomer
           </p>
         </main>
 
@@ -211,164 +175,36 @@ function TreePage() {
               <TriangleAlert className="size-4 shrink-0" /> {error}
             </div>
           )}
-          {!profile || !hero ? (
-            <EmptyState onNew={startProfile} />
-          ) : (
+          {profile && hero ? (
             <ScrollArea className="min-h-0 flex-1">
-              <div className="flex flex-col gap-4 p-4">
-                <section className="flex flex-col gap-3">
-                  <p className="text-xs text-muted-foreground">{profile.name}</p>
-                  {profile.heroes.length > 1 && (
-                    <Select value={String(index)} onValueChange={(v) => navigate({ search: { hero: Number(v) } })}>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {profile.heroes.map((h, i) => (
-                          <SelectItem key={i} value={String(i)}>
-                            {className(h.classId)} · niv. {h.level} · {h.treeNodes.length} nodes
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                  <div className="flex gap-2">
-                    <Select value={hero.classId} onValueChange={(classId) => updateHero({ classId })}>
-                      <SelectTrigger className="flex-1" aria-label="Classe">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {CLASSES.map((c) => (
-                          <SelectItem key={c.id} value={c.id}>
-                            {c.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <LevelInput level={hero.level} onChange={(level) => updateHero({ level })} />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={points < 0 ? "destructive" : "secondary"}>
-                      {owned.size} / {hero.level} points
-                    </Badge>
-                    <Badge variant="outline">{points >= 0 ? `${points} restant${points > 1 ? "s" : ""}` : `${-points} en trop`}</Badge>
-                    {owned.size > 0 && (
-                      <Button variant="ghost" size="sm" className="ml-auto" onClick={() => updateHero({ treeNodes: [] })}>
-                        <Eraser /> Vider l'arbre
-                      </Button>
-                    )}
-                  </div>
-                  {owned.size === 0 && (
-                    <p className="text-sm text-muted-foreground">
-                      Clique un node pour le prendre avec le chemin le plus court depuis l'Origin. Clique un node pris pour le rendre. Sur
-                      téléphone, touche le node puis le bouton de sa fiche.
-                    </p>
-                  )}
-                  {broken.size > 0 && (
-                    <p className="text-sm text-destructive">{broken.size} node(s) non reliés à l'Origin (cerclés en rouge).</p>
-                  )}
-                  {profile.unknownNodes.length > 0 && (
-                    <p className="text-sm text-muted-foreground">
-                      Ignorés, absents de cette version de l'arbre : {profile.unknownNodes.join(", ")}
-                    </p>
-                  )}
-                </section>
-
-                {keystones.length > 0 && (
-                  <>
-                    <Separator />
-                    <section className="flex flex-col gap-2">
-                      <h2 className="text-sm font-medium">Keystones ({keystones.length})</h2>
-                      {keystones.map((k) => {
-                        const { bonuses, penalties } = keystoneLines(k)
-                        return (
-                          <button
-                            key={k.id}
-                            className="rounded-md border p-2 text-left text-sm hover:bg-muted"
-                            onClick={() => setSelected(k.id)}
-                          >
-                            <p className="font-medium">{k.name}</p>
-                            {bonuses.map((l) => (
-                              <p key={l} className="text-muted-foreground">
-                                {l}
-                              </p>
-                            ))}
-                            {penalties.map((l) => (
-                              <p key={l} className="text-destructive">
-                                {l}
-                              </p>
-                            ))}
-                          </button>
-                        )
-                      })}
-                    </section>
-                  </>
-                )}
-
-                {stats.length > 0 && (
-                  <>
-                    <Separator />
-                    <section className="flex flex-col gap-3">
-                      <h2 className="text-sm font-medium">Total des stats</h2>
-                      <p className="text-xs text-muted-foreground">
-                        Somme brute des nodes. Les valeurs fixes sont calculées au niveau {level}. Ce n'est pas la stat finale du héros.
-                      </p>
-                      {Object.entries(GROUP_LABEL).map(([group, label]) => {
-                        const lines = stats.filter((s) => s.group === group)
-                        if (!lines.length) return null
-                        return (
-                          <div key={group} className="flex flex-col gap-1">
-                            <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</h3>
-                            {lines.map((s) => (
-                              <div key={s.key} className="flex justify-between gap-2 text-sm">
-                                <span>{formatLine(s.label, s.mode, s.total)}</span>
-                                <span className="text-xs text-muted-foreground tabular-nums">{s.nodes} n.</span>
-                              </div>
-                            ))}
-                          </div>
-                        )
-                      })}
-                    </section>
-                  </>
-                )}
-              </div>
+              <HeroPanel
+                profile={profile}
+                heroIndex={heroIndex}
+                owned={owned}
+                broken={broken}
+                onRename={(name) => dispatch({ type: "rename", id: profile.id, name })}
+                onPickHero={(hero) => {
+                  setSelected(null)
+                  navigate({ search: { hero } })
+                }}
+                onAddHero={() => {
+                  dispatch({ type: "addHero", id: profile.id, hero: blankHero() })
+                  navigate({ search: { hero: profile.heroes.length } })
+                }}
+                onRemoveHero={(index) => {
+                  dispatch({ type: "removeHero", id: profile.id, index })
+                  navigate({ search: {} })
+                }}
+                onUpdateHero={updateHero}
+                onFocusNode={setSelected}
+              />
             </ScrollArea>
+          ) : (
+            <EmptyState onNew={newProfile} />
           )}
         </aside>
       </div>
     </div>
-  )
-}
-
-function LevelInput({ level, onChange }: { level: number; onChange: (level: number) => void }) {
-  const [draft, setDraft] = useState(String(level))
-  const [seen, setSeen] = useState(level)
-  // Another hero or profile came in: show its level unless the draft already says it.
-  if (level !== seen) {
-    setSeen(level)
-    if (Number(draft) !== level) setDraft(String(level))
-  }
-  const commit = (text: string) => {
-    const v = Math.round(Number(text))
-    if (text !== "" && v >= 1 && v <= MAX_LEVEL && v !== level) onChange(v)
-  }
-  return (
-    <label className="flex items-center gap-2 text-sm text-muted-foreground">
-      Niv.
-      <Input
-        type="number"
-        inputMode="numeric"
-        min={1}
-        max={MAX_LEVEL}
-        value={draft}
-        className="w-20"
-        onChange={(e) => {
-          setDraft(e.target.value)
-          commit(e.target.value)
-        }}
-        onBlur={() => setDraft(String(level))}
-      />
-    </label>
   )
 }
 
@@ -379,16 +215,14 @@ function EmptyState({ onNew }: { onNew: () => void }) {
       <Button variant="outline" className="self-start" onClick={onNew}>
         <Plus /> Nouveau profil vide
       </Button>
-      <p>Un profil vide donne un héros niveau 100 et un arbre vierge pour tester des chemins.</p>
-      <p>
-        Ou importe un <code>save.json</code>. Il est dans <code>%APPDATA%\com.artxgames.questaway</code>. Ferme le jeu avant pour avoir la
-        dernière progression.
+      <p>Un profil vide donne un héros niveau 100 et un arbre vierge pour tester des chemins. Tes profils restent dans ce navigateur.</p>
+      <p className="flex items-center gap-1 text-foreground">
+        <FileJson className="size-4" /> Ou importe un JSON
       </p>
       <p>
-        Formats acceptés : le save du jeu, <code>{"{ heroes: [...] }"}</code>, un héros <code>{"{ treeNodes: [...] }"}</code>, ou une liste
-        d'ids <code>[12, 13, 14]</code>.
+        Le <code>save.json</code> du jeu est dans <code>%APPDATA%\com.artxgames.questaway</code>. Ferme le jeu avant pour avoir la dernière
+        progression. Un profil exporté depuis cet outil se réimporte aussi.
       </p>
-      <p>Tout reste dans ton navigateur.</p>
     </div>
   )
 }

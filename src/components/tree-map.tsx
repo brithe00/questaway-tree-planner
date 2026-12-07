@@ -1,7 +1,8 @@
-import { Maximize, Minus, Plus } from "lucide-react"
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
+import { LocateFixed, Maximize2, Minimize2, Minus, Plus } from "lucide-react"
+import { memo, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { tree, type Colour, type NodeId, type NodeKind, type TreeNode } from "@/lib/tree"
 
 const RADIUS: Record<NodeKind, number> = { small: 7.7, large: 11, blackhole: 16.5, keystone: 24.2 }
@@ -64,9 +65,11 @@ type Props = {
   onHover: (id: NodeId | null) => void
   /** A tap or click that was not a drag. `id` is null on empty space. */
   onActivate: (id: NodeId | null, pointerType: string) => void
+  expanded: boolean
+  onToggleExpanded: () => void
 }
 
-export function TreeMap({ owned, broken, preview, selected, onHover, onActivate }: Props) {
+export function TreeMap({ owned, broken, preview, selected, onHover, onActivate, expanded, onToggleExpanded }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [view, setView] = useState<View>(bounds)
   const pointers = useRef(new Map<number, Point>())
@@ -79,10 +82,22 @@ export function TreeMap({ owned, broken, preview, selected, onHover, onActivate 
 
   useEffect(() => {
     const svg = svgRef.current!
+    // Scrolling pans, like a design tool: a trackpad's two-finger scroll is how people move around.
+    // A trackpad pinch arrives as a wheel event with ctrlKey set, so it zooms, as does Ctrl or Cmd + wheel.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       const rect = svg.getBoundingClientRect()
-      setView((v) => zoomView(v, rect, { x: e.clientX, y: e.clientY }, Math.exp(e.deltaY * 0.0015)))
+      if (e.ctrlKey || e.metaKey) {
+        setView((v) => zoomView(v, rect, { x: e.clientX, y: e.clientY }, Math.exp(Math.max(-50, Math.min(50, e.deltaY)) * 0.01)))
+      } else {
+        const lines = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1
+        const dx = (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * lines
+        const dy = (e.shiftKey && !e.deltaX ? 0 : e.deltaY) * lines
+        setView((v) => {
+          const k = Math.max(v.w / rect.width, v.h / rect.height)
+          return { ...v, x: v.x + dx * k, y: v.y + dy * k }
+        })
+      }
     }
     svg.addEventListener("wheel", onWheel, { passive: false })
     return () => svg.removeEventListener("wheel", onWheel)
@@ -97,6 +112,8 @@ export function TreeMap({ owned, broken, preview, selected, onHover, onActivate 
   }
 
   const onPointerDown = (e: PointerEvent) => {
+    // A primary pointer means no other is down: drop any whose pointerup never arrived.
+    if (e.isPrimary) pointers.current.clear()
     svgRef.current!.setPointerCapture(e.pointerId)
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (pointers.current.size === 1) gesture.current = { moved: false, pinch: null }
@@ -155,17 +172,33 @@ export function TreeMap({ owned, broken, preview, selected, onHover, onActivate 
         {selected !== null && <SelectionRing node={tree.nodes.get(selected)!} />}
       </svg>
       <div className="absolute right-2 bottom-2 flex flex-col gap-1">
-        <Button size="icon" variant="secondary" aria-label="Zoomer" onClick={() => zoomAt(null, 0.7)}>
+        <MapButton label={expanded ? "Quitter le plein écran" : "Plein écran"} onClick={onToggleExpanded}>
+          {expanded ? <Minimize2 /> : <Maximize2 />}
+        </MapButton>
+        <MapButton label="Zoomer" onClick={() => zoomAt(null, 0.7)}>
           <Plus />
-        </Button>
-        <Button size="icon" variant="secondary" aria-label="Dézoomer" onClick={() => zoomAt(null, 1 / 0.7)}>
+        </MapButton>
+        <MapButton label="Dézoomer" onClick={() => zoomAt(null, 1 / 0.7)}>
           <Minus />
-        </Button>
-        <Button size="icon" variant="secondary" aria-label="Recadrer" onClick={() => setView(bounds)}>
-          <Maximize />
-        </Button>
+        </MapButton>
+        <MapButton label="Recentrer" onClick={() => setView(bounds)}>
+          <LocateFixed />
+        </MapButton>
       </div>
     </div>
+  )
+}
+
+function MapButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button size="icon" variant="secondary" aria-label={label} onClick={onClick}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="left">{label}</TooltipContent>
+    </Tooltip>
   )
 }
 

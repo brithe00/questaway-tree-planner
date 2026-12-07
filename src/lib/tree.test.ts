@@ -51,7 +51,7 @@ describe("community builds from questaway.wiki", () => {
 test("parseSave reads the game's save.json envelope", () => {
   const text = JSON.stringify({ game: { heroes: [{ classId: "mage", level: 3, treeNodes: [0, 354, 99999] }], bench: [] } })
   expect(parseSave(text, "save.json")).toEqual({
-    name: "save.json",
+    name: "save",
     heroes: [{ classId: "mage", level: 3, treeNodes: [354] }],
     unknownNodes: [99999],
   })
