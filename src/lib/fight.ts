@@ -73,6 +73,8 @@ export function skillPower(id: string, ranks: Record<string, number>) {
 type Damage = Record<"physical" | Element, number> & {
   generic: number
   genericTo: Element | null
+  /** All of the Attack, the part an infused weapon turns into its element included. */
+  attack: number
 }
 
 function highestElement(s: Stats): Element {
@@ -81,10 +83,10 @@ function highestElement(s: Stats): Element {
   return ELEMENTS[v.indexOf(best)]
 }
 
-function damageSplit(s: Stats): Damage {
+function damageSplit(s: Stats, attack = s.attack): Damage {
   const generic = Math.max(0, s.elemDamage ?? 0)
   const genericTo = generic > 0 ? highestElement(s) : null
-  const d = { physical: s.attack, generic, genericTo } as Damage
+  const d = { physical: s.attack, generic, genericTo, attack } as Damage
   for (const e of ELEMENTS)
     d[e] =
       Math.max(0, s[game.elementStat[e]] ?? 0) + (genericTo === e ? generic : 0)
@@ -101,6 +103,9 @@ function skillBaseDamage(skill: Skill, d: Damage) {
     stat !== "thorns"
   )
     return physical + ELEMENTS.reduce((t, e) => t + d[e], 0)
+  // A skill on Attack grows with all of it: with an infused weapon its damage, added to the Attack, is split the
+  // same way, the converted part taking the element's bonuses.
+  if (stat === "attack") return Math.max(0, d.attack)
   const channels = A.skillChannels[stat] ?? []
   if (!channels.length) return physical
   return (
@@ -673,14 +678,15 @@ export function prepare(build: Build): Prepared {
     }
     return out
   }
+  const splitOf = (s: Stats) => damageSplit(convert(s), s.attack)
   const sheet = heroSheet(build)
   return {
     build,
     sheet,
     convert,
-    damage: damageSplit(convert(sheet)),
+    damage: splitOf(sheet),
     treeFree: build.treeNodes.length
-      ? damageSplit(convert(heroSheet(build, { noTree: true })))
+      ? splitOf(heroSheet(build, { noTree: true }))
       : null,
   }
 }

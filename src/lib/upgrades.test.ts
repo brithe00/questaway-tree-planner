@@ -195,3 +195,18 @@ test("Weaken, Chill and Blind cut a monster's damage as the wiki's examples work
   const boss = ailmentCut({ weaken: 2500, chill: 5000, blind: 0 }, true)
   expect(boss).toEqual({ hit: 1 / 1.125, rate: 1 })
 })
+
+test("an Attack skill keeps all of its damage with an infused weapon", () => {
+  const bow = item({ base: "wpn_archer", rarity: "legendary", itemLevel: 100 })
+  const archer = (infusion: Item["infusion"]) => ({
+    classId: "archer",
+    level: 100,
+    treeNodes: [],
+    equipment: { weapon: { ...bow, infusion } },
+  })
+  const skills = { ranks: { ar_35: 10 }, bar: ["ar_35"] }
+  // Without element bonuses in the tree, the ice part counts exactly as the Attack it came from.
+  const plain = fight(archer(null), skills).dps
+  const iced = fight(archer({ element: "ice", tier: 5 }), skills).dps
+  expect(iced / plain).toBeCloseTo(1, 2)
+})
