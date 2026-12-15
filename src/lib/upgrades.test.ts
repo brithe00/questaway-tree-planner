@@ -130,6 +130,8 @@ test("an area skill reaches more of a 5.5-monster horde, up to its class cap", (
   // Elemental Salvo is a nova too, but an Archer's area counts 3 targets at most.
   expect(areaExtra(skillById.get("ar_35")!)).toBeCloseTo(2)
   expect(areaExtra(skillById.get("mg_31")!)).toBe(0)
+  // The Assassin's as_12 lands on one target: its shape's table has a single point.
+  expect(areaExtra(skillById.get("as_12")!)).toBe(0)
 })
 
 test("with roles, a party scores its damage and mixed heroes' damage, their life, and never a debuff hero's own", () => {

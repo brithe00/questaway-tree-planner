@@ -423,6 +423,8 @@ type Monster = {
 }
 
 function interpolate(points: [number, number][], x: number) {
+  // A one-point table, such as the Assassin's single-target "unico" shape, is flat.
+  if (points.length < 2) return points[0][1]
   const at = Math.max(points[0][0], x)
   let i = 1
   while (i < points.length - 1 && at > points[i][0]) i++
